@@ -55,6 +55,9 @@ export const permissions = [
   "deployment:approve",
   "cloud:read",
   "cloud:write",
+  "infra:read",
+  "infra:write",
+  "infra:approve",
   "integration:read",
   "integration:write",
   "token:write",
@@ -360,11 +363,14 @@ export const connectionSchema = z.object({
   last_error: z.string().nullable(),
   last_checked_at: timestamp.nullable(),
   verified_at: timestamp.nullable(),
+  template_version: z.string().nullable(),
+  infra_ready: z.boolean(),
   created_at: timestamp,
   updated_at: timestamp,
 });
 
 export const connectionSetupSchema = z.object({
+  state_bucket: z.string().nullable(),
   principal_arn: z.string(),
   external_id: z.string(),
   role_name: z.string(),
@@ -374,6 +380,61 @@ export const connectionSetupSchema = z.object({
   template: z.record(z.string(), z.unknown()),
   commands: z.array(z.string()),
 });
+
+export const stackSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  connection_id: z.string(),
+  kind: z.literal("network"),
+  region: z.string(),
+  status: z.enum(["empty", "ready", "failed", "destroyed"]),
+  spec: z.record(z.string(), z.unknown()),
+  outputs: z.record(z.string(), z.unknown()),
+  last_applied_at: timestamp.nullable(),
+  open_plan_id: z.string().nullable(),
+  created_at: timestamp,
+});
+
+export const planStatuses = [
+  "planning",
+  "no_changes",
+  "awaiting_approval",
+  "applying",
+  "applied",
+  "failed",
+  "rejected",
+  "discarded",
+  "expired",
+] as const;
+
+export const planSchema = z.object({
+  id: z.string(),
+  stack_id: z.string(),
+  stack_name: z.string(),
+  operation: z.enum(["apply", "destroy"]),
+  status: z.enum(planStatuses),
+  spec: z.record(z.string(), z.unknown()),
+  summary: z
+    .object({
+      add: z.number(),
+      change: z.number(),
+      destroy: z.number(),
+      resources: z.array(z.object({ address: z.string(), actions: z.array(z.string()) })),
+    })
+    .nullable(),
+  error: z.string().nullable(),
+  requested_by_user_id: z.string().nullable(),
+  decided_by_user_id: z.string().nullable(),
+  self_approved: z.boolean(),
+  can_self_approve: z.boolean(),
+  decided_at: timestamp.nullable(),
+  expires_at: timestamp,
+  started_at: timestamp.nullable(),
+  finished_at: timestamp.nullable(),
+  created_at: timestamp,
+});
+
+export const planLogSchema = z.object({ content: z.string(), complete: z.boolean() });
 
 export function pageSchema<T extends z.ZodType>(item: T) {
   return z.object({ items: z.array(item), next_cursor: z.string().nullable() });
@@ -406,4 +467,6 @@ export type Release = z.infer<typeof releaseSchema>;
 export type Deployment = z.infer<typeof deploymentSchema>;
 export type EnvironmentStatus = z.infer<typeof environmentStatusSchema>;
 export type Connection = z.infer<typeof connectionSchema>;
+export type Stack = z.infer<typeof stackSchema>;
+export type Plan = z.infer<typeof planSchema>;
 export type Page<T> = { items: T[]; next_cursor: string | null };

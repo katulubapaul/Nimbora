@@ -151,12 +151,15 @@ services:
 
   worker:
     <<: *hardening
-    build: ../../apps/api
+    build:
+      context: ../../apps/api
+      target: worker # includes OpenTofu and its provider mirror
     command: ["python", "-m", "nimbora.worker"]
     environment: *app-env
     volumes:
       - artifacts:/app/var/artifacts
       - build-work:/app/var/build-work
+      - infra-work:/app/var/infra # OpenTofu working dirs and unpacked providers
     # The only Nimbora service on the builder network (it sends build contexts to BuildKit) and
     # the only one that can reach the deploy agent.
     networks: [nimbora, builder, deploy]
@@ -335,3 +338,4 @@ volumes:
   registry-auth:
   caddy-config:
   caddy-data:
+  infra-work:

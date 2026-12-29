@@ -40,6 +40,8 @@ jobs:
       NIMBORA_TEST_DATABASE_URL: postgresql+asyncpg://nimbora:nimbora@localhost:5432/nimbora_test
       NIMBORA_TEST_REDIS_URL: redis://localhost:6379/0
       NIMBORA_TEST_CADDY: /tmp/caddy/caddy
+      NIMBORA_TEST_TOFU: /tmp/tofu/tofu
+      NIMBORA_TEST_TOFU_MIRROR: /tmp/tofu-mirror
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +55,16 @@ jobs:
           curl -fsSL -o /tmp/caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz
           echo "0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75  /tmp/caddy.tgz" | sha512sum -c -
           mkdir -p /tmp/caddy && tar -xzf /tmp/caddy.tgz -C /tmp/caddy caddy
+      - name: Install OpenTofu and the provider mirror (infrastructure tests run real OpenTofu)
+        run: |
+          V=1.13.14
+          mkdir -p /tmp/tofu && cd /tmp/tofu
+          curl -fsSLO https://github.com/opentofu/opentofu/releases/download/v$V/tofu_${V}_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/opentofu/opentofu/releases/download/v$V/tofu_${V}_SHA256SUMS
+          grep " tofu_${V}_linux_amd64.tar.gz$" tofu_${V}_SHA256SUMS | sha256sum -c -
+          tar -xzf tofu_${V}_linux_amd64.tar.gz tofu
+          cd "$GITHUB_WORKSPACE/apps/api/src/nimbora/modules/infra/tofu_modules/aws_network"
+          /tmp/tofu/tofu providers mirror -platform=linux_amd64 /tmp/tofu-mirror
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -154,12 +166,21 @@ jobs:
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
           NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
+          NIMBORA_AWS_PRINCIPAL_ARN: arn:aws:iam::111111111111:role/nimbora-worker
+          NIMBORA_AWS_ENDPOINT_URL: http://moto:5000
+          AWS_ACCESS_KEY_ID: testing
+          AWS_SECRET_ACCESS_KEY: testing
         run: docker compose -f deploy/compose/docker-compose.yml config --quiet
       - run: docker build -t nimbora-api:ci apps/api
+      - run: docker build --target worker -t nimbora-worker:ci apps/api
       - run: docker build -t nimbora-web:ci apps/web
       - name: Images run as non-root
         run: |
           test "$(docker image inspect -f '{{.Config.User}}' nimbora-api:ci)" = "10001:10001"
+          test "$(docker image inspect -f '{{.Config.User}}' nimbora-worker:ci)" = "10001:10001"
+          # OpenTofu ships only in the worker image.
+          docker run --rm --entrypoint tofu nimbora-worker:ci version
+          ! docker run --rm --entrypoint sh nimbora-api:ci -c "command -v tofu"
           test "$(docker image inspect -f '{{.Config.User}}' nimbora-web:ci)" = "node"
       - name: Smoke test the stack
         env:
@@ -168,8 +189,12 @@ jobs:
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
           NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
+          NIMBORA_AWS_PRINCIPAL_ARN: arn:aws:iam::111111111111:role/nimbora-worker
+          NIMBORA_AWS_ENDPOINT_URL: http://moto:5000
+          AWS_ACCESS_KEY_ID: testing
+          AWS_SECRET_ACCESS_KEY: testing
         run: |
-          docker compose -f deploy/compose/docker-compose.yml up -d --build
+          docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.aws.yml up -d --build
           for i in $(seq 1 60); do
             curl -fsS http://127.0.0.1:8000/readyz && break
             sleep 3
@@ -273,6 +298,48 @@ jobs:
           done
           test "$CODE" = 404
           test -z "$(docker ps -q --filter label=nimbora.managed=true)"
+          # Phase 4b: plan, approve, apply, and destroy a network with the worker image's own
+          # OpenTofu and provider mirror, against moto (an AWS emulator) standing in for AWS.
+          docker run -d --name moto --network nimbora_nimbora --network-alias moto -p 127.0.0.1:5005:5000 motoserver/moto:5.2.7
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:5005/moto-api/ && break; sleep 1; done
+          CONN=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/orgs/ci/cloud/connections -H "$AUTH" \
+            -H 'content-type: application/json' -d '{"name":"ci","default_region":"eu-west-1"}' | jq -r .id)
+          curl -fsS -X PATCH http://127.0.0.1:8000/api/v1/orgs/ci/cloud/connections/$CONN -H "$AUTH" \
+            -H 'content-type: application/json' -d '{"role_arn":"arn:aws:iam::123456789012:role/NimboraAccess-ci"}'
+          # moto does not evaluate trust policies, so verification (tested against a simulated STS)
+          # is skipped: mark the connection verified and create the state bucket the stack would.
+          docker compose -f deploy/compose/docker-compose.yml exec -T postgres psql -U nimbora -d nimbora -c \
+            "UPDATE cloud_connections SET status='verified', template_version='4b-1', verified_at=now() WHERE id='$CONN'"
+          BUCKET=$(curl -fsS http://127.0.0.1:8000/api/v1/orgs/ci/cloud/connections/$CONN/setup -H "$AUTH" | jq -r .state_bucket)
+          AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing aws --endpoint-url http://127.0.0.1:5005 --region eu-west-1 \
+            s3api create-bucket --bucket "$BUCKET" --create-bucket-configuration LocationConstraint=eu-west-1
+          INFRA=http://127.0.0.1:8000/api/v1/orgs/ci/infra
+          wait_plan() {
+            for i in $(seq 1 120); do
+              S=$(curl -fsS $INFRA/plans/$1 -H "$AUTH" | jq -r .status); echo "plan: $S"
+              case "$S" in "$2") return 0;; failed|rejected|expired) curl -fsS $INFRA/plans/$1/log -H "$AUTH" | jq -r .content | tail -60; return 1;; esac
+              sleep 3
+            done
+            return 1
+          }
+          PLAN=$(curl -fsS -X POST $INFRA/network-plans -H "$AUTH" -H 'content-type: application/json' \
+            -d "{\"connection_id\":\"$CONN\",\"region\":\"eu-west-1\",\"cidr_block\":\"10.80.0.0/16\"}" | jq -r .id)
+          wait_plan $PLAN awaiting_approval
+          test "$(curl -fsS $INFRA/plans/$PLAN -H "$AUTH" | jq -r .summary.add)" = 12
+          curl -fsS -X POST $INFRA/plans/$PLAN/approve -H "$AUTH" -H 'content-type: application/json' -d '{"confirm":"network-eu-west-1"}'
+          wait_plan $PLAN applied
+          AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing aws --endpoint-url http://127.0.0.1:5005 --region eu-west-1 \
+            ec2 describe-vpcs --filters Name=tag:managed-by,Values=nimbora --query 'Vpcs[].CidrBlock' --output text | grep -q 10.80.0.0/16
+          STACK=$(curl -fsS $INFRA/plans/$PLAN -H "$AUTH" | jq -r .stack_id)
+          DESTROY=$(curl -fsS -X POST $INFRA/stacks/$STACK/destroy-plans -H "$AUTH" -H 'content-type: application/json' \
+            -d '{"confirm":"network-eu-west-1"}' | jq -r .id)
+          wait_plan $DESTROY awaiting_approval
+          curl -fsS -X POST $INFRA/plans/$DESTROY/approve -H "$AUTH" -H 'content-type: application/json' -d '{"confirm":"network-eu-west-1"}'
+          wait_plan $DESTROY applied
+          test -z "$(AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing aws --endpoint-url http://127.0.0.1:5005 --region eu-west-1 \
+            ec2 describe-vpcs --filters Name=tag:managed-by,Values=nimbora --query 'Vpcs[].VpcId' --output text)"
+          # The API container has no AWS credentials (only the worker does).
+          test -z "$(docker compose -f deploy/compose/docker-compose.yml exec -T api printenv AWS_SECRET_ACCESS_KEY || true)"
           # The API must not be able to reach BuildKit (separate network).
           ! docker compose -f deploy/compose/docker-compose.yml exec -T api python -c "import socket; socket.create_connection(('buildkit', 1234), 3)"
       - name: Compose logs on failure
@@ -283,4 +350,8 @@ jobs:
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
           NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
+          NIMBORA_AWS_PRINCIPAL_ARN: arn:aws:iam::111111111111:role/nimbora-worker
+          NIMBORA_AWS_ENDPOINT_URL: http://moto:5000
+          AWS_ACCESS_KEY_ID: testing
+          AWS_SECRET_ACCESS_KEY: testing
         run: docker compose -f deploy/compose/docker-compose.yml logs --no-color

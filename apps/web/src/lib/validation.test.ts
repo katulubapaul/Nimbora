@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { connectionCreate, deployBuild, githubSource, roleArn, specConfirm } from "./validation";
+import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm } from "./validation";
 
 const baseSpec = {
   runtime: "python",
@@ -85,5 +85,16 @@ describe("cloud connections", () => {
 
   it("rejects unknown regions", () => {
     expect(connectionCreate.safeParse({ name: "x", default_region: "mars-1" }).success).toBe(false);
+  });
+});
+
+describe("networkPlan", () => {
+  it("accepts private /16 to /20 networks", () => {
+    expect(networkPlan.parse({ region: "eu-west-1", cidr_block: " 10.40.0.0/16 " }).cidr_block).toBe("10.40.0.0/16");
+    expect(networkPlan.safeParse({ region: "eu-west-1", cidr_block: "172.16.0.0/20" }).success).toBe(true);
+  });
+
+  it.each(["8.8.0.0/16", "10.0.0.0/24", "10.0.0.0/8", "10.40.0.0"])("rejects %j", (cidr_block) => {
+    expect(networkPlan.safeParse({ region: "eu-west-1", cidr_block }).success).toBe(false);
   });
 });

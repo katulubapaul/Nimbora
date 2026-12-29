@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nimbora.core import events
 from nimbora.core.config import Settings
 from nimbora.core.deps import RequestMeta, set_tenant
 from nimbora.core.errors import ConflictError, NotFoundError, ServiceUnavailableError
@@ -29,6 +31,53 @@ from nimbora.modules.providers.schemas import (
 from nimbora.modules.providers.workflow_types import VerifyInput
 
 _log = get_logger("nimbora.providers")
+
+
+def _out(c: CloudConnection) -> ConnectionOut:
+    out = ConnectionOut.model_validate(c)
+    out.infra_ready = c.status == "verified" and templates.supports_infra(c.template_version)
+    return out
+
+
+@dataclass(frozen=True, slots=True)
+class InfraConnection:
+    """What the infra module may know about a connection (it never sees the ORM model)."""
+
+    id: uuid.UUID
+    org_id: uuid.UUID
+    name: str
+    role_arn: str
+    external_id: str
+    account_id: str
+    state_bucket: str
+
+
+async def connection_for_infra(
+    db: AsyncSession, org_id: uuid.UUID, connection_id: uuid.UUID
+) -> InfraConnection:
+    """A verified connection whose role can run infrastructure plans, or a clear error."""
+    c = (
+        await db.execute(
+            select(CloudConnection).where(
+                CloudConnection.org_id == org_id, CloudConnection.id == connection_id
+            )
+        )
+    ).scalar_one_or_none()
+    if c is None:
+        raise NotFoundError("Cloud connection not found.")
+    if c.status != "verified" or c.role_arn is None or c.account_id is None:
+        raise ConflictError("Verify the AWS connection first.")
+    if not templates.supports_infra(c.template_version):
+        raise ConflictError(
+            "This connection's role predates infrastructure support. Update the CloudFormation "
+            "stack with the current template, then verify the connection again."
+        )
+    return InfraConnection(
+        id=c.id, org_id=c.org_id, name=c.name, role_arn=c.role_arn, external_id=c.external_id,
+        account_id=c.account_id, state_bucket=templates.state_bucket_name(c.account_id, c.id),
+    )  # fmt: skip
+
+
 _NOT_CONFIGURED = (
     "The instance operator has not configured AWS (NIMBORA_AWS_PRINCIPAL_ARN). "
     "See docs/integrations/aws.md."
@@ -94,7 +143,7 @@ async def create(
     db.add(c)
     await _flush_unique(db)
     _audit(db, ctx, meta, "cloud_connection.create", c)
-    out = ConnectionOut.model_validate(c)
+    out = _out(c)
     await db.commit()
     return out
 
@@ -104,13 +153,11 @@ async def list_connections(
 ) -> Page[ConnectionOut]:
     stmt = select(CloudConnection).where(CloudConnection.org_id == ctx.org_id)
     rows, nxt = await paginate(db, stmt, CloudConnection.id, limit=limit, cursor=cursor)
-    return Page[ConnectionOut](
-        items=[ConnectionOut.model_validate(r) for r in rows], next_cursor=nxt
-    )
+    return Page[ConnectionOut](items=[_out(r) for r in rows], next_cursor=nxt)
 
 
 async def get(db: AsyncSession, ctx: OrgContext, connection_id: uuid.UUID) -> ConnectionOut:
-    return ConnectionOut.model_validate(await _get(db, ctx, connection_id))
+    return _out(await _get(db, ctx, connection_id))
 
 
 async def update(
@@ -130,11 +177,12 @@ async def update(
         c.role_arn = body.role_arn
         c.account_id = templates.account_of(body.role_arn)
         c.status, c.last_error, c.verified_at = "pending", None, None
+        c.template_version = None
         changed.append("role_arn")
     if changed:
         await _flush_unique(db)
         _audit(db, ctx, meta, "cloud_connection.update", c, changed=changed)
-    out = ConnectionOut.model_validate(c)
+    out = _out(c)
     await db.commit()
     return out
 
@@ -143,6 +191,8 @@ async def delete(
     db: AsyncSession, ctx: OrgContext, connection_id: uuid.UUID, *, meta: RequestMeta
 ) -> None:
     c = await _get(db, ctx, connection_id)
+    # Higher modules (infra) refuse while Nimbora still manages resources in this account.
+    await events.emit("cloud_connection.deleting", db, events.ConnectionDeleting(ctx.org_id, c.id))
     _audit(db, ctx, meta, "cloud_connection.delete", c, account_id=c.account_id)
     await db.delete(c)
     await db.commit()
@@ -151,6 +201,7 @@ async def delete(
 def setup(c: ConnectionOut, settings: Settings) -> SetupOut:
     principal = _principal(settings)
     return SetupOut(
+        state_bucket=templates.state_bucket_name(c.account_id, c.id) if c.account_id else None,
         principal_arn=principal,
         external_id=c.external_id,
         role_name=templates.role_name(c.id),
@@ -177,7 +228,7 @@ async def request_verify(
     c.workflow_id = f"verify-cloud-{c.id}-{secrets.token_hex(4)}"
     _audit(db, ctx, meta, "cloud_connection.verify", c, role_arn=c.role_arn)
     inp = VerifyInput(str(c.id), str(c.org_id), c.role_arn)
-    out = ConnectionOut.model_validate(c)
+    out = _out(c)
     await db.commit()
     try:
         await client.start_workflow(

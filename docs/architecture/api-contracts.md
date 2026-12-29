@@ -189,7 +189,26 @@ All paths are under `/orgs/{org}/cloud`. The API never calls AWS; verification r
 `cloud:read` belongs to every member; `cloud:write` to admins and owners. `cloud:write` cannot be
 granted to API tokens.
 
-### Phase 4b–4d (planned)
+## Phase 4b (implemented): infrastructure plans
+
+All paths are under `/orgs/{org}/infra`. The API never runs OpenTofu; the worker does.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/stacks?connection_id=` | `infra:read` | `[{id, name, connection_id, kind, region, status, spec, outputs, last_applied_at, open_plan_id}]` |
+| GET | `/stacks/{id}` | `infra:read` | |
+| GET | `/stacks/{id}/plans` | `infra:read` | paginated, newest first |
+| POST | `/network-plans` | `infra:write` | `{connection_id, region, cidr_block}` (private, /16 to /20) → `202` plan. `409` if the connection is not verified with template `4b-1`+, or the stack has an open plan |
+| POST | `/stacks/{id}/destroy-plans` | `infra:write` | `{confirm: "<stack name>"}` → `202`; `422` without the exact name |
+| GET | `/plans/{id}` | `infra:read` | `status`: `planning`, `no_changes`, `awaiting_approval`, `applying`, `applied`, `failed`, `rejected`, `discarded`, `expired`; `summary {add, change, destroy, resources}`; `can_self_approve` |
+| GET | `/plans/{id}/log` | `infra:read` | `{content, complete}` (OpenTofu output, capped, secrets redacted) |
+| POST | `/plans/{id}/approve` | `infra:approve` | `{confirm?}`. `403` for the requester while another admin or owner exists; a sole admin must send `confirm` = stack name; `409` if expired or not awaiting approval |
+| POST | `/plans/{id}/reject` | `infra:approve` | |
+| POST | `/plans/{id}/discard` | `infra:write` | requester only |
+
+Deleting a cloud connection answers `409` while any of its stacks holds resources.
+
+### Phase 4c–4d (planned)
 ```
 GET/POST /api/v1/orgs/{org}/.../environments/{env}/resources
 POST   /api/v1/orgs/{org}/.../environments/{env}/plans  → 202

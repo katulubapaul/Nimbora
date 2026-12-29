@@ -10,6 +10,7 @@ import { connectionSchema, connectionSetupSchema } from "@/lib/api/schemas";
 import { requireOrg, requireUser, unwrap } from "@/lib/api/server";
 
 import { deleteConnection, setConnectionRole, verifyConnection } from "../../actions";
+import { Networks } from "./networks";
 import { connectionStatusLabel, connectionStatusVariant } from "../status";
 
 export const metadata: Metadata = { title: "AWS connection" };
@@ -51,6 +52,7 @@ export default async function ConnectionPage({ params }: PageProps<"/orgs/[org]/
           {c.status === "verified" && c.verified_at
             ? `Nimbora can reach AWS account ${c.account_id}. Last checked ${new Date(c.last_checked_at ?? c.verified_at).toLocaleString("en")}.`
             : `Default region ${c.default_region}.`}
+          {c.status === "verified" && !c.infra_ready && " The role is from an older template: update the stack to manage infrastructure."}
         </p>
         {c.status === "failed" && c.last_error && (
           <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
@@ -64,7 +66,8 @@ export default async function ConnectionPage({ params }: PageProps<"/orgs/[org]/
           <CardTitle>1. Create the role in your AWS account</CardTitle>
           <CardDescription>
             The role trusts only Nimbora ({setup.principal_arn}) and only with this connection&apos;s
-            external ID. It grants no permissions yet; later increments ask you to update it.
+            external ID. It can manage networks Nimbora tagged and the bucket that holds Nimbora&apos;s
+            infrastructure state, nothing else. Later increments ask you to update the stack.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
@@ -143,6 +146,8 @@ export default async function ConnectionPage({ params }: PageProps<"/orgs/[org]/
           )}
         </CardContent>
       </Card>
+
+      <Networks api={api} org={org} connection={c} />
 
       {canWrite && (
         <Card className="max-w-md border-destructive/40">

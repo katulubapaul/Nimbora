@@ -9,7 +9,7 @@ are updated. Status is updated in this file.
 | 1 | Foundation and project structure | **Implemented** (`.kiro/specs/phase-1-foundation`) |
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
-| 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **4a implemented** (`.kiro/specs/phase-4-aws`); 4b next |
+| 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **4a, 4b implemented** (`.kiro/specs/phase-4-aws`); 4c next |
 | 5 | Monitoring, logs, alerts, domains/HTTPS, security scanning, secrets, cost | Not started |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
@@ -66,8 +66,12 @@ are updated. Status is updated in this file.
   CloudFormation template and trust policy, verification on the worker (including a check that
   the role refuses requests without the external ID). Tested against a simulated STS, not yet
   against AWS (see `docs/integrations/aws.md`).
-- **4b (next):** OpenTofu runner, plan → proposal → approval → apply, state in the user's
-  account, VPC networking.
+- **4b (done):** OpenTofu runner on the worker (provider mirror only, minimal environment),
+  plan → approval → apply of saved plans, destroy with typed confirmation, state in an S3 bucket
+  in the customer account (lock file locking), one VPC per connection and region (public and
+  private subnets, no NAT). Tested with real OpenTofu and the real AWS provider against moto,
+  not yet against AWS.
+- **4c (next):** ECS on Fargate as a deployment target.
 
 Planned for the whole phase:
 

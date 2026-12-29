@@ -15,7 +15,7 @@ from nimbora.core.logging import get_logger
 from nimbora.core.runtime import Runtime
 from nimbora.modules.audit import service as audit
 from nimbora.modules.audit.schemas import Actor
-from nimbora.modules.providers.aws import sts
+from nimbora.modules.providers.aws import sts, templates
 from nimbora.modules.providers.models import CloudConnection
 from nimbora.modules.providers.workflow_types import (
     ACT_FAIL,
@@ -63,6 +63,8 @@ class ProviderActivities:
             if c is None:
                 return "stale"
             external_id = c.external_id
+            bucket = templates.state_bucket_name(templates.account_of(inp.role_arn), c.id)
+            region = c.default_region
             await db.commit()
         try:
             result = await asyncio.to_thread(
@@ -71,6 +73,8 @@ class ProviderActivities:
                 role_arn=inp.role_arn,
                 external_id=external_id,
                 session_name=f"nimbora-verify-{uuid.UUID(inp.connection_id).hex[:12]}",
+                state_bucket=bucket,
+                region=region,
             )
             ok, message = True, None
         except sts.VerificationError as exc:
@@ -87,6 +91,10 @@ class ProviderActivities:
             if ok and result is not None:
                 c.status, c.last_error, c.verified_at = "verified", None, now
                 c.account_id = result.account_id
+                # Only the 4b+ template creates the state bucket, so its presence identifies it.
+                c.template_version = (
+                    templates.TEMPLATE_VERSION if result.state_bucket_ok else "4a-1"
+                )
             else:
                 c.status, c.last_error = "failed", message
             self._record(db, c, ok, message)

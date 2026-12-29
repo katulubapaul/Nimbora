@@ -16,6 +16,7 @@ from nimbora.core.config import Settings
 from nimbora.modules.providers.aws.templates import account_of
 
 if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
     from mypy_boto3_sts import STSClient
 
 _CONFIG = Config(
@@ -36,6 +37,19 @@ class TransientError(Exception):
 class Verified:
     account_id: str
     assumed_arn: str
+    state_bucket_ok: bool  # the 4b+ template's state bucket exists and the role can list it
+
+
+@dataclass(frozen=True, slots=True)
+class SessionCredentials:
+    """Short-lived credentials for one job. Never stored, logged, or returned to the API."""
+
+    access_key_id: str
+    secret_access_key: str
+    session_token: str
+
+    def __repr__(self) -> str:
+        return "SessionCredentials(<redacted>)"
 
 
 def _sts(
@@ -47,7 +61,7 @@ def _sts(
     return boto3.session.Session().client(
         "sts",
         region_name=settings.aws_sts_region,
-        endpoint_url=settings.aws_sts_endpoint_url,
+        endpoint_url=settings.aws_endpoint_url,
         config=_CONFIG,
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
@@ -55,11 +69,72 @@ def _sts(
     )
 
 
+def _s3(settings: Settings, region: str, creds: SessionCredentials) -> S3Client:
+    return boto3.session.Session().client(
+        "s3",
+        region_name=region,
+        endpoint_url=settings.aws_endpoint_url,
+        config=Config(
+            connect_timeout=5,
+            read_timeout=15,
+            retries={"max_attempts": 3, "mode": "standard"},
+            s3={"addressing_style": "path"} if settings.aws_endpoint_url else None,
+        ),
+        aws_access_key_id=creds.access_key_id,
+        aws_secret_access_key=creds.secret_access_key,
+        aws_session_token=creds.session_token,
+    )
+
+
+def _bucket_reachable(
+    settings: Settings, creds: SessionCredentials, bucket: str, region: str
+) -> bool:
+    try:
+        _s3(settings, region, creds).head_bucket(Bucket=bucket)
+    except (ClientError, BotoCoreError):
+        return False
+    return True
+
+
 def _code(exc: ClientError) -> str:
     return str(exc.response.get("Error", {}).get("Code", ""))
 
 
-def verify(settings: Settings, *, role_arn: str, external_id: str, session_name: str) -> Verified:
+def assume(
+    settings: Settings, *, role_arn: str, external_id: str, session_name: str, seconds: int = 3600
+) -> SessionCredentials:
+    """A session for one job (OpenTofu runs use the 1-hour maximum of the template's role)."""
+    try:
+        creds = _sts(settings).assume_role(
+            RoleArn=role_arn,
+            RoleSessionName=session_name,
+            ExternalId=external_id,
+            DurationSeconds=seconds,
+        )["Credentials"]
+    except NoCredentialsError as exc:
+        raise VerificationError(
+            "This Nimbora instance has no AWS credentials on its worker."
+        ) from exc
+    except ClientError as exc:
+        if _code(exc) in ("AccessDenied", "AccessDeniedException", "InvalidClientTokenId"):
+            raise VerificationError(
+                "Nimbora could not assume the connection's role. Verify the connection again."
+            ) from exc
+        raise TransientError(f"STS error {_code(exc) or 'unknown'}") from exc
+    except BotoCoreError as exc:
+        raise TransientError(type(exc).__name__) from exc
+    return SessionCredentials(creds["AccessKeyId"], creds["SecretAccessKey"], creds["SessionToken"])
+
+
+def verify(
+    settings: Settings,
+    *,
+    role_arn: str,
+    external_id: str,
+    session_name: str,
+    state_bucket: str,
+    region: str,
+) -> Verified:
     expected_account = account_of(role_arn)
     sts = _sts(settings)
     try:
@@ -89,6 +164,12 @@ def verify(settings: Settings, *, role_arn: str, external_id: str, session_name:
         identity = session.get_caller_identity()
     except (ClientError, BotoCoreError) as exc:
         raise TransientError("GetCallerIdentity failed") from exc
+    bucket_ok = _bucket_reachable(
+        settings,
+        SessionCredentials(creds["AccessKeyId"], creds["SecretAccessKey"], creds["SessionToken"]),
+        state_bucket,
+        region,
+    )
     del creds, session
     if identity.get("Account") != expected_account:
         raise VerificationError(
@@ -104,7 +185,11 @@ def verify(settings: Settings, *, role_arn: str, external_id: str, session_name:
         )
     except ClientError as exc:
         if _code(exc) in ("AccessDenied", "AccessDeniedException"):
-            return Verified(account_id=expected_account, assumed_arn=str(identity.get("Arn")))
+            return Verified(
+                account_id=expected_account,
+                assumed_arn=str(identity.get("Arn")),
+                state_bucket_ok=bucket_ok,
+            )
         raise TransientError(f"STS error {_code(exc) or 'unknown'}") from exc
     except BotoCoreError as exc:
         raise TransientError(type(exc).__name__) from exc

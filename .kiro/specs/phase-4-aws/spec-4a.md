@@ -38,7 +38,7 @@ the steps, template download, command, trust policy, role ARN form, and "Verify"
   `models.CloudConnection`, `service`, `router`, `workflows`, `activities`, and
   `aws/` (`templates.py`: trust policy and CloudFormation template; `sts.py`: boto3 STS calls).
 - **Settings:** `aws_principal_arn` (required to enable AWS), `aws_sts_region` (default
-  `us-east-1`), `aws_sts_endpoint_url` (unset in production; used by tests).
+  `us-east-1`), `aws_endpoint_url` (unset in production; used by tests; renamed from `aws_sts_endpoint_url` in 4b).
 - **Migration 0006:** `cloud_connections` with RLS; unique `external_id`; unique (`org_id`, `name`).
 - **Verification:** the simulated STS (`tests/helpers/fake_aws.py`) speaks the real STS query
   protocol, checks SigV4 access keys, evaluates trust policies (principal and

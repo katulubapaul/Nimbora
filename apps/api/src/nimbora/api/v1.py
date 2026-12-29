@@ -7,6 +7,7 @@ from nimbora.modules.builds import router as builds
 from nimbora.modules.deployments import router as deployments
 from nimbora.modules.detection import router as detection
 from nimbora.modules.identity import router as identity
+from nimbora.modules.infra import router as infra
 from nimbora.modules.orgs import router as orgs
 from nimbora.modules.projects import router as projects
 from nimbora.modules.providers import router as providers
@@ -27,6 +28,7 @@ router.include_router(detection.router)
 router.include_router(builds.router)
 router.include_router(deployments.router)
 router.include_router(providers.router)
+router.include_router(infra.router)
 router.include_router(webhooks.router)
 
 probes_router = system.probes_router

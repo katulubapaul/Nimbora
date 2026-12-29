@@ -55,7 +55,10 @@ Integration tests run only when both variables are set (CI always sets them). Th
 Temporal dev server (downloaded automatically; set `NIMBORA_TEST_TEMPORAL_CLI` to use a local
 `temporal` binary), a simulated GitHub on 127.0.0.1, and for deployments a real Caddy binary
 (`caddy` on `PATH` or `NIMBORA_TEST_CADDY`) with a simulated Docker Engine API. Real Docker is
-exercised by the Compose smoke test in CI. The database URL
+exercised by the Compose smoke test in CI. Infrastructure tests run the real OpenTofu binary
+against moto: set `NIMBORA_TEST_TOFU` (path to `tofu`) and `NIMBORA_TEST_TOFU_MIRROR` (a mirror
+made with `tofu providers mirror` in the module directory); optionally
+`NIMBORA_TEST_TOFU_PLUGIN_CACHE` to avoid unpacking the provider for every test. The database URL
 must be a superuser or owner: the suite creates a throwaway database, migrates it, and runs the
 API as a separate `NOSUPERUSER NOBYPASSRLS` role so row-level security is actually tested.
 
@@ -98,7 +101,9 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `AGENT_CADDY_ADMIN_URL` / `AGENT_HEALTH_TIMEOUT_SECONDS` | `http://caddy:2019` / `90` | Agent only. A new release must answer HTTP within the timeout. |
 | `APP_MEMORY_MB` / `APP_CPUS` / `APP_PIDS_LIMIT` | `512` / `1` / `512` | Agent only. Limits for each deployed app container. |
 | `GITHUB_*` | unset | See the GitHub App guide. All six required values must be set. |
-| `AWS_PRINCIPAL_ARN` / `AWS_STS_REGION` / `AWS_STS_ENDPOINT_URL` | unset / `us-east-1` / unset | Nimbora's own AWS role or user (trusted by customer roles). Unset: AWS is off. The endpoint override is for tests and must use `https://` in production. Worker AWS credentials come from the standard AWS chain; see `docs/integrations/aws.md`. |
+| `AWS_PRINCIPAL_ARN` / `AWS_STS_REGION` / `AWS_ENDPOINT_URL` | unset / `us-east-1` / unset | Nimbora's own AWS role or user (trusted by customer roles). Unset: AWS is off. The endpoint override (all AWS services) is for emulators and must use `https://` in production. Worker AWS credentials come from the standard AWS chain; see `docs/integrations/aws.md`. |
+| `TOFU_PATH` / `TOFU_MIRROR_DIR` / `TOFU_PLUGIN_CACHE_DIR` / `INFRA_WORK_DIR` | `tofu` / `/opt/nimbora/tofu-mirror` / `var/tofu-plugin-cache` / `var/infra-work` | Worker only; set in the worker image. The mirror is made with `tofu providers mirror` from `src/nimbora/modules/infra/tofu_modules/aws_network`. |
+| `INFRA_TIMEOUT_SECONDS` / `INFRA_LOG_MAX_BYTES` | `1800` / 1 MiB | Per OpenTofu run. |
 | `PUBLIC_WEB_URL` | unset (`http://localhost:3000` in Compose) | Web app URL for GitHub sign-in redirects; `https://` in production. Unset: GitHub sign-in is off. |
 | `SIGNUP_ENABLED` | `true` | When `false`, only the first user or invited people can sign up. |
 | `SESSION_IDLE_DAYS` / `SESSION_ABSOLUTE_DAYS` | `7` / `30` | |

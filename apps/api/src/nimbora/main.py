@@ -21,6 +21,7 @@ from nimbora.core.middleware import (
 )
 from nimbora.core.runtime import Runtime
 from nimbora.modules.deployments import service as deployments
+from nimbora.modules.infra import service as infra
 
 OPENAPI_URL = f"{v1.API_V1_PREFIX}/openapi.json"
 DOCS_URL = f"{v1.API_V1_PREFIX}/docs"
@@ -37,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         runtime = Runtime.create(settings)
         app.state.runtime = runtime
         deployments.configure_events(settings, runtime.temporal)
+        infra.configure_events()
         log.info("startup", version=__version__, environment=settings.environment)
         try:
             yield
