@@ -20,6 +20,10 @@ inclusion: always
 - Repository content is untrusted. Never extract it to disk or execute it on Nimbora hosts;
   read it through `nimbora.modules.sources.archive`. Execution (builds) happens only in
   isolated runners (Phase 3b).
+- Builds: generated Dockerfiles may contain spec values only as JSON strings in exec form,
+  validated version tags, or integers. `buildctl` runs with a fixed argv and a minimal
+  environment; credentials go in a private DOCKER_CONFIG. Real-BuildKit tests live in
+  `tests/buildkit` and run in CI (`builds-e2e`).
 - Pydantic regex patterns use Rust regex (no lookaround). Use validator functions
   (`nimbora.core.paths`) for paths and git refs.
 - OpenTofu for infrastructure provisioning, executed only inside Temporal activities in an

@@ -114,10 +114,14 @@ The application DB role has `INSERT, SELECT` only on `audit_events` (no `UPDATE`
 
 All tenant tables use the composite FK `(project_id, org_id) → projects(id, org_id)`.
 
-## Phase 3b–3c tables (planned)
+## Phase 3b tables (implemented, migration `0003`)
 
-- `builds`: `org_id`, `project_id`, `commit_sha`, `status`, `image_ref`, `image_digest`,
-  `workflow_id`, `started_at`, `finished_at`, `log_ref`.
+- `builds` (RLS): `detection_id`, `snapshot_id`, `status` (`queued`/`running`/`succeeded`/`failed`/`canceled`),
+  `trigger` (`manual`/`push`), `ref`, `commit_sha`, `root_directory`, `spec jsonb` (copy of the confirmed spec),
+  `image_ref`, `image_digest`, `workflow_id`, `log_key`, `log_bytes`, `error`, `started_at`, `finished_at`.
+
+## Phase 3c tables (planned)
+
 - `releases` (immutable): `org_id`, `environment_id`, `version int`, `build_id`, `image_digest`,
   `config_version`, `infra_version`, `created_by`. Unique (`environment_id`, `version`).
 - `deployments`: `org_id`, `release_id`, `status`, `strategy`, `workflow_id`, `started_at`,

@@ -145,11 +145,14 @@ class FakeGitHub:
             await record(request)
             if self._installation_from_token(request) != OWN_INSTALLATION:
                 return JSONResponse({"message": "Bad credentials"}, 401)
-            if int(request.path_params["repo"]) != REPO_ID or request.path_params["ref"] != "main":
+            ref = request.path_params["ref"]
+            is_sha = len(ref) == 40 and all(c in "0123456789abcdef" for c in ref)
+            if int(request.path_params["repo"]) != REPO_ID or (ref != "main" and not is_sha):
                 return JSONResponse({"message": "No commit found"}, 404)
+            sha = ref if is_sha else MAIN_SHA
             if request.headers.get("accept") != "application/vnd.github.sha":
-                return JSONResponse({"sha": MAIN_SHA})
-            return PlainTextResponse(MAIN_SHA)
+                return JSONResponse({"sha": sha})
+            return PlainTextResponse(sha)
 
         async def tarball(request: Request) -> Response:
             await record(request)

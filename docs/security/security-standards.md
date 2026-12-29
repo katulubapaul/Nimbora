@@ -73,11 +73,17 @@ enforces what it can.
   `password|secret|token|authorization|cookie|api_key|private_key|credential` (case-insensitive).
 - Audit events for all state changes and all authorization denials on sensitive operations.
 
-## 8. Execution isolation (Phase 3+)
+## 8. Execution isolation
 
-- Builds and OpenTofu runs execute in ephemeral containers: non-root, read-only root FS where
-  possible, no host Docker socket, CPU/memory/time limits, restricted egress.
-- Runners receive only the inputs and short-lived credentials for one job.
+- Repository code runs only inside rootless BuildKit (Phase 3b). Builds run on a separate
+  network with CPU, memory, PID, and time limits, and no host Docker socket. The worker sends the
+  build context; nothing from the context runs on Nimbora hosts.
+- Generated images run as non-root users. Generated Dockerfiles never interpolate values
+  outside JSON exec-form strings.
+- Planned hardening (Phase 7): restricted build egress, per-organization builders or cache
+  isolation, mTLS to BuildKit, microVM isolation, SBOMs and image signing.
+- OpenTofu runs (Phase 4) follow the same model and receive only the short-lived credentials
+  for one job.
 
 ## 9. AI safety (Phase 6)
 

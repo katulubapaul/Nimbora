@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { seg } from "@/lib/api/client";
 import {
   apiTokenCreatedSchema,
+  buildSchema,
   detectionSchema,
   environmentSchema,
   installStartSchema,
@@ -307,4 +308,27 @@ export async function confirmSpec(
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success("Confirmed. Builds will use this configuration (Phase 3b).");
+}
+
+// --- builds (Phase 3b) --------------------------------------------------------------------------
+
+export async function startBuild(org: string, project: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${orgPath(org)}/projects/${seg(project)}/builds`, buildSchema);
+  if (!result.ok) return fromApiError(result.error);
+  redirect(`/orgs/${org}/projects/${project}/builds/${result.data.id}`);
+}
+
+export async function cancelBuild(
+  org: string,
+  project: string,
+  build: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${orgPath(org)}/projects/${seg(project)}/builds/${seg(build)}/cancel`, buildSchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Cancel requested.");
 }

@@ -34,7 +34,7 @@ API_ROOT = Path(__file__).resolve().parents[2]
 APP_ROLE = "nimbora_it_app"
 APP_PASSWORD = "nimbora_it_app"  # test-only role in a throwaway database
 TABLES = (
-    "app_detections, source_snapshots, project_sources, webhook_deliveries, github_installations, "
+    "builds, app_detections, source_snapshots, project_sources, webhook_deliveries, github_installations, "
     "audit_events, environments, projects, api_tokens, invitations, memberships, "
     "organizations, sessions, users"
 )

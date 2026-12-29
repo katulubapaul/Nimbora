@@ -113,9 +113,20 @@ Role → permission mapping: `.kiro/specs/phase-2-identity-tenancy/design.md`.
 | GET | `/orgs/{org}/projects/{project}/detections[/{id}]` | `project:read` | newest first |
 | PUT | `/orgs/{org}/projects/{project}/detections/{id}/confirmed-spec` | `project:write` | editable `AppSpec` fields; `409` unless succeeded |
 
-### Phase 3b–3c (planned)
+## Phase 3b (implemented): builds
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/builds-status` | `project:read` | `{enabled, reason}` |
+| POST | `/orgs/{org}/projects/{project}/builds` | `project:write` | `202`; `409` without a confirmed spec or source; `429` over the per-org limit; `503` not configured |
+| GET | `/orgs/{org}/projects/{project}/builds[/{id}]` | `project:read` | newest first; `image_ref`, `image_digest`, `status`, `trigger`, `error` |
+| GET | `/orgs/{org}/projects/{project}/builds/{id}/logs?offset=` | `project:read` | `{content, offset, next_offset, complete}`, 256 KiB pages |
+| POST | `/orgs/{org}/projects/{project}/builds/{id}/cancel` | `project:write` | `202`; `409` unless queued or running |
+
+The GitHub webhook response now includes `builds_started`.
+
+### Phase 3c (planned)
 ```
-GET    /api/v1/orgs/{org}/projects/{project}/builds[/{id}[/logs]]
 POST   /api/v1/orgs/{org}/projects/{project}/environments/{env}/deployments  → 202
 POST   /api/v1/orgs/{org}/.../deployments/{id}/rollback                       → 202
 GET    /api/v1/orgs/{org}/.../releases

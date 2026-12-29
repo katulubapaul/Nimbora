@@ -383,9 +383,9 @@ async def test_github_source_push_and_detection(p3: P3, owner_db: asyncpg.Connec
         "repository": {"id": gh.REPO_ID},
         "installation": {"id": gh.OWN_INSTALLATION},
     }
-    assert (await webhook(p3, "push", push)).json() == {"status": "processed"}
+    assert (await webhook(p3, "push", push)).json()["status"] == "processed"
     other_branch = {**push, "ref": "refs/heads/feature"}
-    assert (await webhook(p3, "push", other_branch)).json() == {"status": "ignored"}
+    assert (await webhook(p3, "push", other_branch)).json()["status"] == "ignored"
     source = (await p3.api.get("/orgs/acme/projects/web/source", p3.owner)).json()
     assert source["last_push_sha"] == "b" * 40
 
@@ -414,10 +414,10 @@ async def test_webhook_signature_replay_and_installation_events(
 
     inst = (await connect_github(p3)).json()["installation"]["id"]
     first = await webhook(p3, "installation", payload, delivery="delivery-1")
-    assert first.json() == {"status": "processed"}
-    assert (await webhook(p3, "installation", payload, delivery="delivery-1")).json() == {
-        "status": "duplicate"
-    }
+    assert first.json()["status"] == "processed"
+    assert (await webhook(p3, "installation", payload, delivery="delivery-1")).json()[
+        "status"
+    ] == "duplicate"
     listed = (await p3.api.get("/orgs/acme/integrations/github/installations", p3.owner)).json()
     assert listed[0]["status"] == "suspended"
     repos = await p3.api.get(

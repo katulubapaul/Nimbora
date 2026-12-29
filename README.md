@@ -13,15 +13,17 @@ checks, policy enforcement, audit logging, and human approval for sensitive oper
 
 ## Project status
 
-**Early development. Phases 1–2 and 3a are complete: accounts, organizations, roles, projects,
-environments, API tokens, an audit log, GitHub App connection, archive uploads, and automatic
-detection of how an app should be built and run. Nothing is built or deployed yet (Phase 3b–3c).**
+**Early development. Phases 1–2, 3a, and 3b are complete: accounts, organizations, roles,
+projects, environments, API tokens, an audit log, GitHub App connection, archive uploads,
+automatic detection of how an app should be built and run, and container image builds with
+rootless BuildKit. Nothing is deployed yet (Phase 3c).**
 See the [roadmap](docs/roadmap.md).
 
 | Works today | Not built yet |
 |---|---|
 | Accounts (email + password), sessions, org-scoped API tokens | GitHub sign-in, MFA, email delivery |
-| Organizations, roles (owner/admin/developer/viewer), invitation links | Builds (3b), releases and deployments (3c) |
+| Organizations, roles (owner/admin/developer/viewer), invitation links | Releases and deployments (3c) |
+| Container image builds (rootless BuildKit, bundled registry, live logs, builds on push) | Per-organization builders, restricted build egress |
 | GitHub App connection, archive uploads, app detection (Node, Python, Go, Docker, static) | Verification against real GitHub (tested against a simulated GitHub so far) |
 | Projects and environments | AWS provisioning (Phase 4) |
 | Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, secrets, cost (Phase 5) |
@@ -33,11 +35,14 @@ Requirements: Docker with Compose v2.
 
 ```bash
 cp deploy/compose/.env.example deploy/compose/.env
-# Edit deploy/compose/.env and set POSTGRES_PASSWORD, NIMBORA_APP_DB_PASSWORD, and
-# NIMBORA_SECRET_KEY to random values:
+# Edit deploy/compose/.env and set POSTGRES_PASSWORD, NIMBORA_APP_DB_PASSWORD,
+# NIMBORA_REGISTRY_PASSWORD, and NIMBORA_SECRET_KEY to random values:
 #   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose -f deploy/compose/docker-compose.yml up -d --build
 ```
+
+Builds use rootless BuildKit. On Ubuntu 23.10 and later, allow unprivileged user namespaces first:
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 
 Then open <http://localhost:3000> and create an account. To make the instance invitation-only
 afterwards, set `NIMBORA_SIGNUP_ENABLED=false` and restart. The API is at <http://localhost:8000>

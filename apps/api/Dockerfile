@@ -24,8 +24,10 @@ COPY --chown=nimbora:nimbora alembic.ini ./
 COPY --chown=nimbora:nimbora migrations ./migrations
 # Artifact store (source snapshots). Docker initializes a named volume mounted here with this
 # ownership, so the non-root API and worker can write to it.
-RUN mkdir -p /app/var/artifacts && chown -R nimbora:nimbora /app/var
-ENV NIMBORA_ARTIFACTS_DIR=/app/var/artifacts
+RUN mkdir -p /app/var/artifacts /app/var/build-work && chown -R nimbora:nimbora /app/var
+ENV NIMBORA_ARTIFACTS_DIR=/app/var/artifacts NIMBORA_BUILD_WORK_DIR=/app/var/build-work
+# BuildKit client used by the worker to talk to the isolated builder (no daemon in this image).
+COPY --from=moby/buildkit:v0.35.2 /usr/bin/buildctl /usr/local/bin/buildctl
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
