@@ -24,14 +24,14 @@ export const roadmap: readonly Phase[] = [
   {
     number: 3,
     title: "Source to release",
-    summary: "GitHub integration, app detection, isolated builds, deployments, rollbacks.",
-    status: "next",
+    summary: "GitHub integration and sign-in, app detection, isolated builds, deployments, rollbacks.",
+    status: "done",
   },
   {
     number: 4,
     title: "AWS infrastructure",
     summary: "Role-based AWS connection, OpenTofu plans with approval, app management.",
-    status: "planned",
+    status: "next",
   },
   {
     number: 5,

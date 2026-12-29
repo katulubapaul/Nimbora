@@ -324,6 +324,20 @@ export const environmentStatusSchema = z.object({
   reason: z.string().nullable().optional(),
 });
 
+export const providersSchema = z.object({ github: z.boolean() });
+export const githubStartSchema = z.object({ authorize_url: z.string().url(), state: z.string() });
+export const githubSessionSchema = sessionSchema.extend({ created: z.boolean() });
+export const identitySchema = z.object({
+  provider: z.literal("github"),
+  login: z.string(),
+  created_at: timestamp,
+  last_login_at: timestamp.nullable(),
+});
+export const identitiesSchema = z.object({
+  has_password: z.boolean(),
+  identities: z.array(identitySchema),
+});
+
 export function pageSchema<T extends z.ZodType>(item: T) {
   return z.object({ items: z.array(item), next_cursor: z.string().nullable() });
 }

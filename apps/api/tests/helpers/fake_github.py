@@ -9,9 +9,13 @@ docs/integrations/github-app.md for the manual verification checklist.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import secrets
 import time
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlencode
 
 import jwt
 import uvicorn
@@ -37,6 +41,21 @@ REPO_FULL_NAME = "acme-gh/web"
 MAIN_SHA = "a" * 40
 
 
+@dataclass
+class GitHubAccount:
+    """The GitHub user who is "signed in to github.com" in the simulated browser."""
+
+    id: int = 5550001
+    login: str = "octo-alice"
+    name: str | None = "Octo Alice"
+    emails: list[dict[str, Any]] = field(
+        default_factory=lambda: [
+            {"email": "alice@example.com", "primary": True, "verified": True},
+            {"email": "alice@work.example", "primary": False, "verified": True},
+        ]
+    )
+
+
 def make_keypair() -> tuple[str, str]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     private = key.private_bytes(
@@ -59,6 +78,10 @@ class FakeGitHub:
     requests: list[str] = field(default_factory=list)
     url: str = ""
     setup_url: str = ""  # where the simulated install page sends the browser back to
+    account: GitHubAccount = field(default_factory=GitHubAccount)
+    # sign-in codes -> (redirect_uri, PKCE challenge, account); single use, like GitHub's
+    signin_codes: dict[str, tuple[str, str, GitHubAccount]] = field(default_factory=dict)
+    signin_tokens: dict[str, GitHubAccount] = field(default_factory=dict)
 
     def _check_app_jwt(self, request: Request) -> JSONResponse | None:
         auth = request.headers.get("authorization", "")
@@ -89,14 +112,59 @@ class FakeGitHub:
         async def record(request: Request) -> None:
             self.requests.append(f"{request.method} {request.url.path}")
 
+        async def authorize(request: Request) -> Response:
+            # Real GitHub asks the user to approve; the simulation approves for `self.account`.
+            await record(request)
+            q = request.query_params
+            if q.get("client_id") != CLIENT_ID:
+                return PlainTextResponse("unknown client_id", 404)
+            if q.get("code_challenge_method") != "S256" or len(q.get("code_challenge", "")) != 43:
+                return PlainTextResponse("bad code_challenge", 400)
+            code = "signin-" + secrets.token_hex(8)
+            self.signin_codes[code] = (q.get("redirect_uri", ""), q["code_challenge"], self.account)
+            target = (
+                f"{q.get('redirect_uri')}?{urlencode({'code': code, 'state': q.get('state', '')})}"
+            )
+            return RedirectResponse(target, status_code=302)
+
         async def oauth(request: Request) -> Response:
             await record(request)
             form = await request.form()
             if form.get("client_id") != CLIENT_ID or form.get("client_secret") != CLIENT_SECRET:
                 return JSONResponse({"error": "incorrect_client_credentials"})
-            if form.get("code") != GOOD_CODE:
+            code = str(form.get("code", ""))
+            if code in self.signin_codes:
+                redirect_uri, challenge, account = self.signin_codes.pop(code)
+                verifier = str(form.get("code_verifier", ""))
+                digest = hashlib.sha256(verifier.encode()).digest()
+                if base64.urlsafe_b64encode(digest).rstrip(b"=").decode() != challenge:
+                    return JSONResponse({"error": "invalid_grant", "error_description": "PKCE"})
+                if form.get("redirect_uri") != redirect_uri:
+                    return JSONResponse({"error": "redirect_uri_mismatch"})
+                token = "gho_signin_" + secrets.token_hex(8)
+                self.signin_tokens[token] = account
+                return JSONResponse({"access_token": token, "token_type": "bearer"})
+            if code != GOOD_CODE:
                 return JSONResponse({"error": "bad_verification_code"})
             return JSONResponse({"access_token": USER_TOKEN, "token_type": "bearer"})
+
+        def signed_in(request: Request) -> GitHubAccount | None:
+            auth = request.headers.get("authorization", "")
+            return self.signin_tokens.get(auth.removeprefix("Bearer "))
+
+        async def user(request: Request) -> Response:
+            await record(request)
+            account = signed_in(request)
+            if account is None:
+                return JSONResponse({"message": "Bad credentials"}, 401)
+            return JSONResponse({"id": account.id, "login": account.login, "name": account.name})
+
+        async def user_emails(request: Request) -> Response:
+            await record(request)
+            account = signed_in(request)
+            if account is None:
+                return JSONResponse({"message": "Bad credentials"}, 401)
+            return JSONResponse(account.emails)
 
         async def user_installations(request: Request) -> Response:
             await record(request)
@@ -181,7 +249,10 @@ class FakeGitHub:
         return Starlette(
             routes=[
                 Route("/apps/{slug}/installations/new", install_page),
+                Route("/login/oauth/authorize", authorize),
                 Route("/login/oauth/access_token", oauth, methods=["POST"]),
+                Route("/user", user),
+                Route("/user/emails", user_emails),
                 Route("/user/installations", user_installations),
                 Route("/app/installations/{id:int}", installation),
                 Route("/app/installations/{id:int}/access_tokens", access_token, methods=["POST"]),

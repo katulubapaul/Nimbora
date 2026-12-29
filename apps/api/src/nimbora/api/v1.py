@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from nimbora.api import onboarding, webhooks
+from nimbora.api import github_signin, onboarding, webhooks
 from nimbora.modules.builds import router as builds
 from nimbora.modules.deployments import router as deployments
 from nimbora.modules.detection import router as detection
@@ -17,6 +17,7 @@ API_V1_PREFIX = "/api/v1"
 router = APIRouter(prefix=API_V1_PREFIX)
 router.include_router(system.router)
 router.include_router(onboarding.router)
+router.include_router(github_signin.router)
 router.include_router(identity.router)
 router.include_router(orgs.router)
 router.include_router(projects.router)

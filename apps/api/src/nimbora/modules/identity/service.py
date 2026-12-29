@@ -19,7 +19,7 @@ from nimbora.core.pagination import Page, paginate
 from nimbora.modules.audit import service as audit
 from nimbora.modules.audit.schemas import ANONYMOUS, Actor
 from nimbora.modules.identity import passwords
-from nimbora.modules.identity.models import ApiToken, User, UserSession
+from nimbora.modules.identity.models import ApiToken, User, UserIdentity, UserSession
 from nimbora.modules.identity.schemas import ApiTokenCreated, ApiTokenOut, Principal, UserSummary
 
 _TOUCH_INTERVAL = timedelta(minutes=5)
@@ -65,15 +65,22 @@ async def get_user_summaries(
 
 
 async def create_user(
-    db: AsyncSession, *, email: str, display_name: str, password: str, meta: RequestMeta
+    db: AsyncSession,
+    *,
+    email: str,
+    display_name: str,
+    password: str | None,
+    meta: RequestMeta,
+    method: str = "password",
 ) -> User:
+    """``password=None`` creates an account that signs in only through a linked identity."""
     email = normalize_email(email)
-    if reason := passwords.policy_violation(password, email=email):
+    if password is not None and (reason := passwords.policy_violation(password, email=email)):
         raise PasswordPolicyError(reason)
     user = User(
         email=email,
         display_name=display_name,
-        password_hash=await passwords.hash_password(password),
+        password_hash=await passwords.hash_password(password) if password is not None else None,
     )
     db.add(user)
     try:
@@ -88,6 +95,7 @@ async def create_user(
         action="auth.signup",
         target_type="user",
         target_id=user.id,
+        metadata={"method": method},
     )
     return user
 
@@ -186,6 +194,111 @@ async def change_password(
         db, meta=meta, actor=principal.actor(), action="user.password_change",
         target_type="user", target_id=user.id,
     )  # fmt: skip
+
+
+# --- external identities (GitHub sign-in, Phase 3d) --------------------------------------
+
+
+class IdentityConflictError(NimboraError):
+    status_code = 409
+    code = "identity-conflict"
+    title = "Already linked"
+
+
+async def find_identity(
+    db: AsyncSession, *, provider: str, subject: str
+) -> tuple[UserIdentity, User] | None:
+    row = (
+        await db.execute(
+            select(UserIdentity, User)
+            .join(User, User.id == UserIdentity.user_id)
+            .where(UserIdentity.provider == provider, UserIdentity.subject == subject)
+        )
+    ).one_or_none()
+    return (row[0], row[1]) if row else None
+
+
+async def link_identity(
+    db: AsyncSession,
+    *,
+    user: User,
+    provider: str,
+    subject: str,
+    login: str,
+    actor: Actor,
+    meta: RequestMeta,
+) -> UserIdentity:
+    """Raises IdentityConflictError if the account or the user is already linked."""
+    if await find_identity(db, provider=provider, subject=subject) is not None:
+        raise IdentityConflictError("This GitHub account is already linked to a Nimbora account.")
+    existing = (
+        await db.execute(
+            select(UserIdentity).where(
+                UserIdentity.user_id == user.id, UserIdentity.provider == provider
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise IdentityConflictError(
+            "Your account is already linked to a GitHub account. Unlink it first."
+        )
+    identity = UserIdentity(user_id=user.id, provider=provider, subject=subject, login=login)
+    db.add(identity)
+    try:
+        await db.flush()
+    except IntegrityError as exc:  # concurrent link
+        await db.rollback()
+        raise IdentityConflictError("This GitHub account is already linked.") from exc
+    audit.record(
+        db, meta=meta, actor=actor, action="user.identity_link", target_type="user",
+        target_id=user.id, metadata={"provider": provider, "login": login},
+    )  # fmt: skip
+    return identity
+
+
+async def list_identities(db: AsyncSession, user_id: uuid.UUID) -> list[UserIdentity]:
+    rows = await db.execute(
+        select(UserIdentity).where(UserIdentity.user_id == user_id).order_by(UserIdentity.id)
+    )
+    return list(rows.scalars().all())
+
+
+async def unlink_identity(
+    db: AsyncSession, *, principal: Principal, provider: str, meta: RequestMeta
+) -> None:
+    user = await get_user(db, principal.user_id)
+    identity = (
+        await db.execute(
+            select(UserIdentity).where(
+                UserIdentity.user_id == user.id, UserIdentity.provider == provider
+            )
+        )
+    ).scalar_one_or_none()
+    if identity is None:
+        raise NotFoundError("No GitHub account is linked.")
+    if user.password_hash is None:
+        raise ConflictError(
+            "This account has no password, so GitHub is its only way to sign in. "
+            "It cannot be unlinked."
+        )
+    await db.delete(identity)
+    audit.record(
+        db, meta=meta, actor=principal.actor(), action="user.identity_unlink",
+        target_type="user", target_id=user.id,
+        metadata={"provider": provider, "login": identity.login},
+    )  # fmt: skip
+
+
+def sign_in_with_identity(
+    db: AsyncSession, *, identity: UserIdentity, user: User, meta: RequestMeta, settings: Settings
+) -> tuple[str, UserSession]:
+    identity.last_login_at = utcnow()
+    token, session = create_session(db, user=user, meta=meta, settings=settings)
+    audit.record(
+        db, meta=meta, actor=Actor(type="user", id=user.id), action="auth.login",
+        target_type="user", target_id=user.id, metadata={"method": identity.provider},
+    )  # fmt: skip
+    return token, session
 
 
 # --- sessions ----------------------------------------------------------------------------

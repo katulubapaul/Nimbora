@@ -50,8 +50,11 @@ users ─< memberships >─ organizations ─< projects ─< environments
 | is_disabled | boolean not null default false | |
 | created_at / updated_at | timestamptz | |
 
-### `user_identities` (OIDC links, Phase 3)
-`id`, `user_id → users`, `provider` (`github`, `oidc:<issuer>`), `subject`, unique (`provider`, `subject`).
+### `user_identities` (implemented in Phase 3d, migration `0005`)
+`id`, `user_id → users` (cascade), `provider` (`github`; `oidc:<issuer>` later), `subject`
+(the provider's stable user ID, never the login), `login`, `created_at`, `last_login_at`.
+Unique (`provider`, `subject`) and (`user_id`, `provider`). Not tenant-scoped, so no RLS.
+`users.password_hash` is null for accounts created through GitHub.
 
 ### `sessions`
 `id`, `user_id`, `token_hash bytea unique` (SHA-256 of random 32-byte token), `expires_at`,

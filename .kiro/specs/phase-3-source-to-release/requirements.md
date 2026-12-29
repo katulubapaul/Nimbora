@@ -8,7 +8,7 @@ reviewed and merged separately:
 | **3a** | GitHub App connection, archive uploads, source snapshots, deterministic app detection, Temporal worker | This document, implemented |
 | 3b | Isolated BuildKit builds from snapshots, image registry, build logs, auto-build on push | Implemented (`requirements-3b.md`, `design-3b.md`, `tasks-3b.md`) |
 | 3c | Releases, deployment and rollback workflows to a local Docker target; protected-environment approvals | Implemented (`spec-3c.md`) |
-| 3d | GitHub sign-in | Planned |
+| 3d | GitHub sign-in | Implemented (`spec-3d.md`) |
 
 ### Decisions taken for this phase (change via spec update)
 

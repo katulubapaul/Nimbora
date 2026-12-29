@@ -70,7 +70,7 @@ Readiness response:
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| POST | `/auth/signup` | none | `{email, display_name, password, invitation_token?}` → `201 {token, expires_at, user}`. 10/h per IP. `403` when sign-up is disabled (except first user / valid invitation). |
+| POST | `/auth/signup` | none | `{email, display_name, password, invitation_token?}` → `201 {token, expires_at, user}`. 10/h per IP. `403` (`signup-closed`) when sign-up is disabled (except first user / valid invitation). |
 | POST | `/auth/login` | none | `{email, password}` → `200 {token, expires_at, user}`. 10/15 min per email, 50 per IP. Uniform `401`. |
 | POST | `/auth/logout` | session only | `204`; revokes the current session. |
 | GET/PATCH | `/me` | session only | `PATCH {display_name?, ui_mode?}` |
@@ -156,6 +156,20 @@ constant time).
 | POST | `/v1/environments/{id}/prune` | remove the environment's containers except the one to keep |
 | DELETE | `/v1/environments/{id}` | remove the route and every container of the environment |
 | DELETE | `/v1/containers/{name}` | remove one Nimbora-managed container (failed deploys) |
+
+### Phase 3d (implemented): sign in with GitHub
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/auth/providers` | none | `{github}`: true when the GitHub App and `NIMBORA_PUBLIC_WEB_URL` are set |
+| POST | `/auth/github/start` | none | `{invitation_token?}` → `{authorize_url, state}`; state lives 10 minutes, single use. `503` if not configured |
+| POST | `/auth/github/callback` | none | `{code, state}` → `{token, expires_at, user, created}`. Errors: `github-state-invalid` (400), `github-email-exists` (409), `github-no-verified-email` (400), `signup-closed` (403), `invalid-invitation` (400), `account-disabled` (403), `github-error` (502) |
+| GET | `/me/identities` | session only | `{has_password, identities: [{provider, login, created_at, last_login_at}]}` |
+| POST | `/me/identities/github/start` | session only | → `{authorize_url, state}` |
+| POST | `/me/identities/github` | session only | `{code, state}` → identity; the state must belong to the same user. `409 identity-conflict` if either side is already linked |
+| DELETE | `/me/identities/github` | session only | `204`; `409` for accounts without a password |
+
+Start and callback endpoints share a limit of 30 requests per 15 minutes per IP.
 
 ### Phase 4 — cloud connections, infrastructure, proposals
 ```
