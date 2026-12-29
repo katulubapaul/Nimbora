@@ -7,14 +7,16 @@ truth for implemented endpoints. This document defines conventions and the plann
 
 - Base path: `/api/v1`. Breaking changes require `/api/v2`.
 - Content type: `application/json`; errors use `application/problem+json` (RFC 9457).
-- Authentication (Phase 2+): session cookie for the web app, `Authorization: Bearer <token>`
-  for CLI and automation. Cookie-authenticated mutating requests require a CSRF token header.
+- Authentication: `Authorization: Bearer <token>` only. Session tokens (`nbs_…`) come from
+  sign-in; API tokens (`nbt_…`) are org-scoped. The API never reads cookies; the web app keeps
+  the session token in its own HttpOnly cookie (ADR-0005), so the API has no CSRF surface.
+  Invalid or missing tokens get `401` with `WWW-Authenticate: Bearer`.
 - Tenancy in the path: `/api/v1/orgs/{org_slug}/...`. Org membership is checked before anything else.
   Non-members get `404`.
 - Pagination: cursor-based. `?limit=` (default 50, max 200) and `?cursor=`. Response:
   `{ "items": [...], "next_cursor": "..." | null }`.
-- Idempotency: `POST` endpoints that start workflows accept `Idempotency-Key`; replays within
-  24 h return the original response.
+- Idempotency (Phase 3+): `POST` endpoints that start workflows accept `Idempotency-Key`;
+  replays within 24 h return the original response.
 - Long-running operations return `202 Accepted` with an operation resource
   (`{ "id", "status", "links": { "self" } }`).
 - Request ID: clients may send `X-Request-ID` (validated: 1–128 chars of `[A-Za-z0-9._-]`);
@@ -61,28 +63,70 @@ Readiness response:
 
 ## Planned surface
 
-### Phase 2 — identity, orgs, projects, environments
-```
-POST   /api/v1/auth/signup | /auth/login | /auth/logout
-GET    /api/v1/auth/oidc/{provider}/start      GET /auth/oidc/{provider}/callback
-GET    /api/v1/me                              PATCH /me  (display_name, ui_mode)
-GET    /api/v1/orgs                            POST /orgs
-GET    /api/v1/orgs/{org}                      PATCH /orgs/{org}
-GET    /api/v1/orgs/{org}/members              POST/PATCH/DELETE /orgs/{org}/members/{user_id}
-GET    /api/v1/orgs/{org}/tokens               POST /tokens   DELETE /tokens/{id}
-GET    /api/v1/orgs/{org}/projects             POST /projects
-GET    /api/v1/orgs/{org}/projects/{project}   PATCH / DELETE
-GET    /api/v1/orgs/{org}/projects/{project}/environments   POST ...
-GET    /api/v1/orgs/{org}/audit-events
-```
+## Phase 2 (implemented)
 
-### Phase 3 — sources, detection, builds, deployments
+`{org}` is the organization slug. Non-members get `404`; members lacking the permission get `403`.
+"Session only" endpoints reject API tokens with `403`.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/auth/signup` | none | `{email, display_name, password, invitation_token?}` → `201 {token, expires_at, user}`. 10/h per IP. `403` when sign-up is disabled (except first user / valid invitation). |
+| POST | `/auth/login` | none | `{email, password}` → `200 {token, expires_at, user}`. 10/15 min per email, 50 per IP. Uniform `401`. |
+| POST | `/auth/logout` | session only | `204`; revokes the current session. |
+| GET/PATCH | `/me` | session only | `PATCH {display_name?, ui_mode?}` |
+| POST | `/me/password` | session only | `{current_password, new_password}` → `204`; revokes other sessions. |
+| GET | `/orgs` | any token | Orgs with your `role` and effective `permissions`. API tokens see only their org. |
+| POST | `/orgs` | session only | `{slug, name}` → `201`; creator becomes owner. |
+| GET / PATCH | `/orgs/{org}` | `org:read` / `org:write` | `PATCH {name}` |
+| GET | `/orgs/{org}/members` | `member:read` | paginated |
+| PATCH | `/orgs/{org}/members/{user_id}` | `member:write` (+`owner:manage` for owner changes) | `{role}`; `409` for last owner |
+| DELETE | `/orgs/{org}/members/{user_id}` | `org:read` to leave, `member:write` to remove | revokes the member's API tokens |
+| GET / POST | `/orgs/{org}/invitations` | `member:write` | `POST {email, role}` → `201 {token, invitation}` (token shown once) |
+| DELETE | `/orgs/{org}/invitations/{id}` | `member:write` | pending only |
+| POST | `/invitations/accept` | session only | `{token}`; email must match; `404` otherwise |
+| GET / POST | `/orgs/{org}/tokens` | `token:write` | `POST {name, scopes[], expires_in_days≤365}` → `201 {token, api_token}`. Lists own tokens, or all with `token:admin`. |
+| DELETE | `/orgs/{org}/tokens/{id}` | `token:write` | own tokens, or any with `token:admin` |
+| GET / POST | `/orgs/{org}/projects` | `project:read` / `project:write` | `POST {slug, name, description?}` |
+| GET / PATCH / DELETE | `/orgs/{org}/projects/{project}` | `project:read` / `project:write` / `project:delete` | |
+| GET / POST | `/orgs/{org}/projects/{project}/environments` | `environment:read` / `environment:write` | `POST {name, kind, protected?}` |
+| GET / PATCH / DELETE | `/orgs/{org}/projects/{project}/environments/{env}` | `environment:read` / `environment:write` / `project:delete` | `PATCH {kind?, protected?}` |
+| GET | `/orgs/{org}/audit-events` | `audit:read` | newest first, paginated |
+
+Paths are relative to `/api/v1`. Lists return `{items, next_cursor}`.
+Role → permission mapping: `.kiro/specs/phase-2-identity-tenancy/design.md`.
+
+## Phase 3a (implemented): integrations, sources, detection
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/integrations/github` | `integration:read` | `{enabled, app_slug, reason}` |
+| POST | `/orgs/{org}/integrations/github/install` | `integration:write`, session only | `{install_url}` with a single-use state (10 min) |
+| POST | `/integrations/github/callback` | session only | `{installation_id, code, state}`; `401` expired/used state, `403` state from another user or no GitHub access, `409` linked elsewhere |
+| GET | `/orgs/{org}/integrations/github/installations` | `integration:read` | |
+| DELETE | `/orgs/{org}/integrations/github/installations/{id}` | `integration:write` | unlinks in Nimbora only |
+| GET | `/orgs/{org}/integrations/github/installations/{id}/repositories` | `integration:read` | live from GitHub |
+| POST | `/integrations/github/webhook` | HMAC | `X-Hub-Signature-256`, `X-GitHub-Delivery`; body ≤ 25 MiB; `{status: processed\|duplicate\|ignored}` |
+| GET / DELETE | `/orgs/{org}/projects/{project}/source` | `project:read` / `project:write` | |
+| PUT | `/orgs/{org}/projects/{project}/source/github` | `project:write` | `{installation, repository_id, branch?, root_directory?}` |
+| POST | `/orgs/{org}/projects/{project}/source/upload` | `project:write` | multipart `file` (.tar.gz/.zip ≤ 50 MiB), `root_directory?` → `201` |
+| POST | `/orgs/{org}/projects/{project}/detections` | `project:write` | `202`; `409` no source; `503` workflows unavailable |
+| GET | `/orgs/{org}/projects/{project}/detections[/{id}]` | `project:read` | newest first |
+| PUT | `/orgs/{org}/projects/{project}/detections/{id}/confirmed-spec` | `project:write` | editable `AppSpec` fields; `409` unless succeeded |
+
+## Phase 3b (implemented): builds
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/builds-status` | `project:read` | `{enabled, reason}` |
+| POST | `/orgs/{org}/projects/{project}/builds` | `project:write` | `202`; `409` without a confirmed spec or source; `429` over the per-org limit; `503` not configured |
+| GET | `/orgs/{org}/projects/{project}/builds[/{id}]` | `project:read` | newest first; `image_ref`, `image_digest`, `status`, `trigger`, `error` |
+| GET | `/orgs/{org}/projects/{project}/builds/{id}/logs?offset=` | `project:read` | `{content, offset, next_offset, complete}`, 256 KiB pages |
+| POST | `/orgs/{org}/projects/{project}/builds/{id}/cancel` | `project:write` | `202`; `409` unless queued or running |
+
+The GitHub webhook response now includes `builds_started`.
+
+### Phase 3c (planned)
 ```
-POST   /api/v1/integrations/github/webhook     (HMAC-verified, no session)
-GET    /api/v1/orgs/{org}/integrations/github/installations
-POST   /api/v1/orgs/{org}/projects/{project}/source        (link repo or upload)
-POST   /api/v1/orgs/{org}/projects/{project}/detections    → 202
-GET    /api/v1/orgs/{org}/projects/{project}/builds[/{id}[/logs]]
 POST   /api/v1/orgs/{org}/projects/{project}/environments/{env}/deployments  → 202
 POST   /api/v1/orgs/{org}/.../deployments/{id}/rollback                       → 202
 GET    /api/v1/orgs/{org}/.../releases

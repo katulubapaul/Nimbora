@@ -2,11 +2,26 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from nimbora.api import onboarding, webhooks
+from nimbora.modules.builds import router as builds
+from nimbora.modules.detection import router as detection
+from nimbora.modules.identity import router as identity
+from nimbora.modules.orgs import router as orgs
+from nimbora.modules.projects import router as projects
+from nimbora.modules.sources import router as sources
 from nimbora.modules.system import router as system
 
 API_V1_PREFIX = "/api/v1"
 
 router = APIRouter(prefix=API_V1_PREFIX)
 router.include_router(system.router)
+router.include_router(onboarding.router)
+router.include_router(identity.router)
+router.include_router(orgs.router)
+router.include_router(projects.router)
+router.include_router(sources.router)
+router.include_router(detection.router)
+router.include_router(builds.router)
+router.include_router(webhooks.router)
 
 probes_router = system.probes_router

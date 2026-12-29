@@ -6,15 +6,15 @@ are updated. Status is updated in this file.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Foundation and project structure | **Implemented** (see `.kiro/specs/phase-1-foundation`) |
-| 2 | Authentication, organizations, projects, environments, audit log | Not started |
-| 3 | GitHub integration, application detection, builds, deployment workflows (Temporal) | Not started |
+| 1 | Foundation and project structure | **Implemented** (`.kiro/specs/phase-1-foundation`) |
+| 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
+| 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases, deploys to a local Docker target, GitHub sign-in | **3a, 3b implemented** (`.kiro/specs/phase-3-source-to-release`); 3c next |
 | 4 | AWS connection, OpenTofu provisioning, proposals/approvals, app management | Not started |
 | 5 | Monitoring, logs, alerts, domains/HTTPS, security scanning, secrets, cost | Not started |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
 
-## Phase 1: Foundation (done in this iteration)
+## Phase 1: Foundation (done)
 
 - Repository layout, contribution docs, steering files, architecture and security docs.
 - FastAPI app skeleton: settings with production safety validation, JSON logging with redaction,
@@ -25,21 +25,31 @@ are updated. Status is updated in this file.
 - Docker images (non-root) and Docker Compose for local development.
 - CI: lint, types, import boundaries, tests against real Postgres and Redis, web build, audits.
 
-## Phase 2: Identity and tenancy (next)
+## Phase 2: Identity and tenancy (done)
 
-- Users, sessions, password + GitHub OIDC login, API tokens.
-- Organizations, memberships, roles/permissions, authorization dependency.
-- Projects and environments CRUD.
-- Append-only audit events; Postgres RLS.
-- Web: sign-in, org switcher, projects/environments pages, Simple/Advanced mode preference.
-- Rate limiting (Redis), CSRF protection.
+- Email + password accounts (Argon2id), sessions, org-scoped API tokens with scopes.
+- Organizations, roles/permissions, invitations (link-based; no email sending yet),
+  last-owner invariant.
+- Projects and environments.
+- Append-only audit log; Postgres RLS with a least-privilege app role.
+- Auth rate limiting (fail closed). Web as backend-for-frontend (ADR-0005).
+- Web: sign-up/in/out, organizations, projects, environments, members, invitations, API tokens,
+  audit log, settings, Simple/Advanced mode.
+- Deferred: GitHub sign-in (Phase 3), MFA, email verification and delivery, org deletion,
+  instance admin role.
 
 ## Phase 3: Source to running release
 
-- GitHub App integration, webhook verification, upload flow.
-- Deterministic app detectors (Node, Python, Go, static, Dockerfile).
-- Temporal server + worker; build workflow with BuildKit in isolated runners.
-- Releases, deployments, rollback workflows (local Docker target for development, AWS in Phase 4).
+- **3a (done):** GitHub App connection with hijack-resistant install flow, verified and
+  deduplicated webhooks (push tracking), archive uploads, source snapshots, deterministic
+  detection (Dockerfile, Node.js, Python, Go, static), editable and confirmable app spec,
+  Temporal dev server and worker in Compose. GitHub calls are tested against a simulated GitHub,
+  not yet against github.com (see `docs/integrations/github-app.md`).
+- **3b (done):** image builds with rootless BuildKit on an isolated network, generated non-root
+  Dockerfiles (Node, Python, Go, static) or the repository's own, authenticated bundled registry,
+  capped live logs, cancellation, per-org concurrency limits, automatic builds on push.
+- **3c (next):** immutable releases, deploy and rollback workflows to a local Docker target,
+  approvals for protected environments, GitHub sign-in.
 
 ## Phase 4: AWS
 

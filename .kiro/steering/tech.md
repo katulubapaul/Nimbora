@@ -13,7 +13,19 @@ inclusion: always
 - Redis protocol for caching, rate limiting, and short-lived coordination (Valkey by default in
   Compose). Never the source of truth.
 - Temporal for any multi-step or long-running operation (builds, deploys, provisioning,
-  rollbacks). HTTP handlers start workflows; they do not perform infrastructure work inline.
+  rollbacks, source analysis). HTTP handlers start workflows; they do not do that work inline.
+  Workflow modules import only the standard library, `temporalio`, and `workflow_types`
+  (enforced by import-linter). Activities are idempotent, open their own transaction, and set
+  the RLS tenant. User-safe failures raise `ApplicationError(type="UserFacingError")`.
+- Repository content is untrusted. Never extract it to disk or execute it on Nimbora hosts;
+  read it through `nimbora.modules.sources.archive`. Execution (builds) happens only in
+  isolated runners (Phase 3b).
+- Builds: generated Dockerfiles may contain spec values only as JSON strings in exec form,
+  validated version tags, or integers. `buildctl` runs with a fixed argv and a minimal
+  environment; credentials go in a private DOCKER_CONFIG. Real-BuildKit tests live in
+  `tests/buildkit` and run in CI (`builds-e2e`).
+- Pydantic regex patterns use Rust regex (no lookaround). Use validator functions
+  (`nimbora.core.paths`) for paths and git refs.
 - OpenTofu for infrastructure provisioning, executed only inside Temporal activities in an
   isolated runner.
 - Logging: `structlog` JSON logs. Never log secrets, tokens, credentials, or full request bodies.

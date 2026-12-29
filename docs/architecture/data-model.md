@@ -1,7 +1,8 @@
 # Data model
 
 Status: draft v0.1. Tables are created by Alembic migrations in the phase that introduces them.
-Phase 1 creates **no** domain tables; it sets up the migration tooling only.
+Phase 1 created no domain tables. Phase 2 (migration `0001`) created the identity and tenancy
+tables below.
 
 ## Conventions
 
@@ -13,8 +14,12 @@ Phase 1 creates **no** domain tables; it sets up the migration tooling only.
   hard delete plus an audit event.
 - Enumerations are `text` with `CHECK` constraints (easier to evolve than Postgres enums).
 - JSON columns are `jsonb` and are always validated by a Pydantic schema before writing.
-- Row-level security (RLS) on tenant tables, keyed on `current_setting('nimbora.org_id')`, set per
-  transaction by the repository layer (Phase 2).
+- Row-level security (RLS) with `FORCE` on `projects`, `environments`, and `audit_events`,
+  keyed on `current_setting('nimbora.org_id', true)`, which `require()` sets per transaction.
+  Tables used before an org context exists (users, sessions, api_tokens, organizations,
+  memberships, invitations) rely on service-layer filters.
+- Case-insensitive fields (emails, slugs) are stored lowercase with `CHECK` constraints instead of
+  `citext`, so no extension is required.
 
 ## Entity overview
 
@@ -31,13 +36,13 @@ users ─< memberships >─ organizations ─< projects ─< environments
                               └─< audit_events
 ```
 
-## Phase 2 tables
+## Phase 2 tables (implemented)
 
 ### `users`
 | column | type | notes |
 |---|---|---|
 | id | uuid pk | |
-| email | citext unique not null | normalized lowercase |
+| email | varchar(320) unique not null | `CHECK (email = lower(email))` |
 | display_name | text | |
 | password_hash | text null | Argon2id; null for OIDC-only users |
 | email_verified_at | timestamptz null | |
@@ -45,7 +50,7 @@ users ─< memberships >─ organizations ─< projects ─< environments
 | is_disabled | boolean not null default false | |
 | created_at / updated_at | timestamptz | |
 
-### `user_identities` (OIDC links)
+### `user_identities` (OIDC links, Phase 3)
 `id`, `user_id → users`, `provider` (`github`, `oidc:<issuer>`), `subject`, unique (`provider`, `subject`).
 
 ### `sessions`
@@ -53,11 +58,16 @@ users ─< memberships >─ organizations ─< projects ─< environments
 `last_seen_at`, `ip`, `user_agent`, `revoked_at`.
 
 ### `organizations`
-`id`, `slug citext unique`, `name`, `created_at`, `updated_at`.
+`id`, `slug varchar(40) unique` (`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`), `name`, `created_at`, `updated_at`.
 
 ### `memberships`
 `id`, `org_id`, `user_id`, `role` (`owner`|`admin`|`developer`|`viewer`), unique (`org_id`, `user_id`).
-Invariant: every org has ≥ 1 owner (enforced in the service layer inside a transaction).
+Invariant: every org has ≥ 1 owner (enforced in the service layer; the org row is locked
+`FOR UPDATE` during membership changes).
+
+### `invitations`
+`id`, `org_id`, `email` (lowercase), `role`, `token_hash bytea unique`, `invited_by_user_id`,
+`expires_at` (7 days), `accepted_at`, `accepted_by_user_id`, `revoked_at`, `created_at`.
 
 ### `api_tokens`
 `id`, `org_id`, `user_id` (creator), `name`, `token_prefix` (first 8 chars, for display),
@@ -67,7 +77,8 @@ Invariant: every org has ≥ 1 owner (enforced in the service layer inside a tra
 `id`, `org_id`, `slug` unique per org, `name`, `description`, timestamps.
 
 ### `environments`
-`id`, `org_id`, `project_id`, `name` unique per project, `kind` (`production`|`staging`|`preview`|`development`),
+`id`, `org_id`, `project_id` (composite FK `(project_id, org_id) → projects(id, org_id)`, so an
+environment cannot belong to another org's project), `name` unique per project, `kind` (`production`|`staging`|`preview`|`development`),
 `protected boolean` (protected envs require approval for deploys), timestamps.
 
 ### `audit_events` (append-only)
@@ -88,20 +99,33 @@ Invariant: every org has ≥ 1 owner (enforced in the service layer inside a tra
 
 The application DB role has `INSERT, SELECT` only on `audit_events` (no `UPDATE`/`DELETE`).
 
-## Phase 3 tables
+## Phase 3a tables (implemented, migration `0002`)
 
-- `source_repositories`: `org_id`, `project_id`, `provider` (`github`|`upload`), `external_id`,
-  `full_name`, `default_branch`, `installation_id`.
-- `app_detections`: `org_id`, `project_id`, `commit_sha`, `detector_version`, `result jsonb`
-  (framework, runtime, build/start commands, port, services), `confirmed_by`, `confirmed_at`.
-- `builds`: `org_id`, `project_id`, `commit_sha`, `status`, `image_ref`, `image_digest`,
-  `workflow_id`, `started_at`, `finished_at`, `log_ref`.
+- `github_installations` (no RLS, looked up by webhooks): `org_id`, `installation_id` (unique),
+  `account_login`, `account_type`, `status` (`active`/`suspended`/`deleted`). No tokens stored.
+- `webhook_deliveries` (instance-level): `delivery_id` unique (replay protection), `event`,
+  `action`, `status`, `received_at`, `processed_at`.
+- `project_sources` (RLS): one per project; `kind` (`github`/`upload`), `installation_ref`,
+  `repository_id`, `repository_full_name`, `branch`, `root_directory`, `last_push_sha/at`.
+- `source_snapshots` (RLS, immutable): `kind`, `ref`, `commit_sha`, `artifact_key`, `size_bytes`,
+  `sha256`, `original_filename`.
+- `app_detections` (RLS): `snapshot_id`, `status`, `workflow_id`, `detector_version`, `result jsonb`
+  (AppSpec), `error`, `confirmed_spec jsonb`, `confirmed_by_user_id`, `confirmed_at`.
+
+All tenant tables use the composite FK `(project_id, org_id) → projects(id, org_id)`.
+
+## Phase 3b tables (implemented, migration `0003`)
+
+- `builds` (RLS): `detection_id`, `snapshot_id`, `status` (`queued`/`running`/`succeeded`/`failed`/`canceled`),
+  `trigger` (`manual`/`push`), `ref`, `commit_sha`, `root_directory`, `spec jsonb` (copy of the confirmed spec),
+  `image_ref`, `image_digest`, `workflow_id`, `log_key`, `log_bytes`, `error`, `started_at`, `finished_at`.
+
+## Phase 3c tables (planned)
+
 - `releases` (immutable): `org_id`, `environment_id`, `version int`, `build_id`, `image_digest`,
   `config_version`, `infra_version`, `created_by`. Unique (`environment_id`, `version`).
 - `deployments`: `org_id`, `release_id`, `status`, `strategy`, `workflow_id`, `started_at`,
   `finished_at`, `rolled_back_from`.
-- `webhook_deliveries`: `provider`, `delivery_id unique`, `event`, `received_at`, `processed_at`
-  (idempotency and replay protection).
 
 ## Phase 4 tables
 

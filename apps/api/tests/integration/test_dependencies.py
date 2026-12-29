@@ -54,7 +54,7 @@ async def test_alembic_upgrade_head_on_empty_database(database_url: str) -> None
     try:
         await admin.execute(f'CREATE DATABASE "{name}"')
         env = {**os.environ, "NIMBORA_DATABASE_URL": f"{base}/{name}"}
-        for args in (["upgrade", "head"], ["current"], ["downgrade", "base"]):
+        for args in (["upgrade", "head"], ["check"], ["current"], ["downgrade", "base"]):
             proc = await asyncio.create_subprocess_exec(
                 sys.executable,
                 "-m",

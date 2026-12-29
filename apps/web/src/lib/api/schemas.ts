@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Mirrors apps/api/src/nimbora/modules/system/schemas.py. Keep in sync.
+// Mirrors the API's Pydantic models (apps/api/src/nimbora/modules/*/schemas.py). Keep in sync.
 
 export const checkResultSchema = z.object({
   status: z.enum(["ok", "error"]),
@@ -26,8 +26,281 @@ export const problemSchema = z.object({
   detail: z.string().optional(),
   instance: z.string().optional(),
   request_id: z.string().optional(),
+  errors: z
+    .array(
+      z.object({
+        loc: z.array(z.union([z.string(), z.number()])),
+        msg: z.string(),
+        type: z.string(),
+      }),
+    )
+    .optional(),
 });
+
+export const roles = ["owner", "admin", "developer", "viewer"] as const;
+export const roleSchema = z.enum(roles);
+export const permissions = [
+  "org:read",
+  "org:write",
+  "member:read",
+  "member:write",
+  "owner:manage",
+  "project:read",
+  "project:write",
+  "project:delete",
+  "environment:read",
+  "environment:write",
+  "audit:read",
+  "integration:read",
+  "integration:write",
+  "token:write",
+  "token:admin",
+] as const;
+export const permissionSchema = z.enum(permissions);
+export const uiModeSchema = z.enum(["simple", "advanced"]);
+export const environmentKinds = ["production", "staging", "preview", "development"] as const;
+
+const timestamp = z.string();
+
+export const userSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  display_name: z.string(),
+  ui_mode: uiModeSchema,
+  created_at: timestamp,
+});
+
+export const sessionSchema = z.object({
+  token: z.string().startsWith("nbs_"),
+  expires_at: timestamp,
+  user: userSchema,
+});
+
+export const orgSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  role: roleSchema,
+  permissions: z.array(permissionSchema),
+  created_at: timestamp,
+});
+
+export const memberSchema = z.object({
+  user_id: z.string(),
+  email: z.string(),
+  display_name: z.string(),
+  role: roleSchema,
+  joined_at: timestamp,
+});
+
+export const invitationSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  role: roleSchema,
+  status: z.enum(["pending", "accepted", "revoked", "expired"]),
+  invited_by_user_id: z.string().nullable(),
+  created_at: timestamp,
+  expires_at: timestamp,
+});
+
+export const invitationCreatedSchema = z.object({
+  token: z.string(),
+  invitation: invitationSchema,
+});
+
+export const apiTokenSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  token_prefix: z.string(),
+  scopes: z.array(z.string()),
+  user_id: z.string(),
+  created_at: timestamp,
+  expires_at: timestamp,
+  last_used_at: timestamp.nullable(),
+  revoked_at: timestamp.nullable(),
+});
+
+export const apiTokenCreatedSchema = z.object({
+  token: z.string(),
+  api_token: apiTokenSchema,
+});
+
+export const projectSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+
+export const environmentSchema = z.object({
+  id: z.string(),
+  project_id: z.string(),
+  name: z.string(),
+  kind: z.enum(environmentKinds),
+  protected: z.boolean(),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+
+export const auditEventSchema = z.object({
+  id: z.string(),
+  created_at: timestamp,
+  actor_type: z.string(),
+  actor_id: z.string().nullable(),
+  on_behalf_of_user_id: z.string().nullable(),
+  action: z.string(),
+  target_type: z.string().nullable(),
+  target_id: z.string().nullable(),
+  outcome: z.enum(["success", "denied", "failure"]),
+  request_id: z.string().nullable(),
+  ip: z.string().nullable(),
+  user_agent: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()),
+});
+
+export const githubStatusSchema = z.object({
+  enabled: z.boolean(),
+  app_slug: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+
+export const installationSchema = z.object({
+  id: z.string(),
+  installation_id: z.number(),
+  account_login: z.string(),
+  account_type: z.string(),
+  status: z.enum(["active", "suspended", "deleted"]),
+  created_at: timestamp,
+});
+
+export const installationLinkedSchema = z.object({ org_slug: z.string(), installation: installationSchema });
+export const installStartSchema = z.object({ install_url: z.string().url() });
+
+export const repositorySchema = z.object({
+  id: z.number(),
+  full_name: z.string(),
+  default_branch: z.string(),
+  private: z.boolean(),
+});
+
+export const snapshotSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["github", "upload"]),
+  ref: z.string().nullable(),
+  commit_sha: z.string().nullable(),
+  size_bytes: z.number(),
+  sha256: z.string(),
+  original_filename: z.string().nullable(),
+  created_at: timestamp,
+});
+
+export const sourceSchema = z.object({
+  kind: z.enum(["github", "upload"]),
+  installation: z.string().nullable(),
+  repository_id: z.number().nullable(),
+  repository_full_name: z.string().nullable(),
+  branch: z.string().nullable(),
+  root_directory: z.string(),
+  last_push_sha: z.string().nullable(),
+  last_push_at: timestamp.nullable(),
+  latest_snapshot: snapshotSchema.nullable(),
+  updated_at: timestamp,
+});
+
+export const runtimes = ["docker", "node", "python", "go", "static"] as const;
+export const services = ["postgres", "redis", "mysql", "mongodb"] as const;
+
+export const specFieldsSchema = z.object({
+  runtime: z.enum(runtimes).nullable(),
+  framework: z.string().nullable(),
+  runtime_version: z.string().nullable(),
+  package_manager: z.string().nullable(),
+  install_command: z.string().nullable(),
+  build_command: z.string().nullable(),
+  start_command: z.string().nullable(),
+  output_directory: z.string().nullable(),
+  port: z.number().nullable(),
+  dockerfile: z.string().nullable(),
+  services: z.array(z.enum(services)),
+  env_vars: z.array(z.string()),
+});
+
+export const appSpecSchema = specFieldsSchema.extend({
+  root_directory: z.string(),
+  confidence: z.enum(["high", "medium", "low"]),
+  evidence: z.array(z.object({ file: z.string(), reason: z.string() })),
+  warnings: z.array(z.string()),
+});
+
+export const detectionSchema = z.object({
+  id: z.string(),
+  status: z.enum(["pending", "running", "succeeded", "failed"]),
+  requested_ref: z.string().nullable(),
+  root_directory: z.string(),
+  snapshot: snapshotSchema.nullable(),
+  detector_version: z.string().nullable(),
+  result: appSpecSchema.nullable(),
+  error: z.string().nullable(),
+  confirmed_spec: specFieldsSchema.nullable(),
+  confirmed_at: timestamp.nullable(),
+  confirmed_by_user_id: z.string().nullable(),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+
+export const buildSchema = z.object({
+  id: z.string(),
+  status: z.enum(["queued", "running", "succeeded", "failed", "canceled"]),
+  trigger: z.enum(["manual", "push"]),
+  ref: z.string().nullable(),
+  commit_sha: z.string().nullable(),
+  root_directory: z.string(),
+  spec: specFieldsSchema,
+  image_ref: z.string(),
+  image_digest: z.string().nullable(),
+  error: z.string().nullable(),
+  log_bytes: z.number(),
+  started_at: timestamp.nullable(),
+  finished_at: timestamp.nullable(),
+  created_at: timestamp,
+});
+
+export const buildLogSchema = z.object({
+  content: z.string(),
+  offset: z.number(),
+  next_offset: z.number(),
+  complete: z.boolean(),
+});
+
+export const buildsStatusSchema = z.object({ enabled: z.boolean(), reason: z.string().nullable() });
+
+export function pageSchema<T extends z.ZodType>(item: T) {
+  return z.object({ items: z.array(item), next_cursor: z.string().nullable() });
+}
 
 export type Readiness = z.infer<typeof readinessSchema>;
 export type SystemInfo = z.infer<typeof systemInfoSchema>;
 export type Problem = z.infer<typeof problemSchema>;
+export type Role = z.infer<typeof roleSchema>;
+export type Permission = z.infer<typeof permissionSchema>;
+export type User = z.infer<typeof userSchema>;
+export type Session = z.infer<typeof sessionSchema>;
+export type Org = z.infer<typeof orgSchema>;
+export type Member = z.infer<typeof memberSchema>;
+export type Invitation = z.infer<typeof invitationSchema>;
+export type ApiToken = z.infer<typeof apiTokenSchema>;
+export type Project = z.infer<typeof projectSchema>;
+export type Environment = z.infer<typeof environmentSchema>;
+export type AuditEvent = z.infer<typeof auditEventSchema>;
+export type GitHubStatus = z.infer<typeof githubStatusSchema>;
+export type Installation = z.infer<typeof installationSchema>;
+export type Repository = z.infer<typeof repositorySchema>;
+export type Source = z.infer<typeof sourceSchema>;
+export type Snapshot = z.infer<typeof snapshotSchema>;
+export type AppSpec = z.infer<typeof appSpecSchema>;
+export type SpecFields = z.infer<typeof specFieldsSchema>;
+export type Detection = z.infer<typeof detectionSchema>;
+export type Build = z.infer<typeof buildSchema>;
+export type Page<T> = { items: T[]; next_cursor: string | null };

@@ -107,3 +107,25 @@ def test_secrets_are_masked_in_repr() -> None:
 def test_invalid_urls_are_rejected(field: str, value: object) -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, **{field: value})  # type: ignore[arg-type]
+
+
+def test_empty_optional_settings_mean_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("GITHUB_APP_ID", "GITHUB_PRIVATE_KEY", "TEMPORAL_ADDRESS", "DATABASE_APP_ROLE"):
+        monkeypatch.setenv(f"NIMBORA_{name}", "")
+    settings = Settings(_env_file=None)
+    assert settings.github_app_id is None
+    assert settings.temporal_address is None
+    assert settings.github_enabled is False
+
+
+def test_production_requires_https_github_urls() -> None:
+    with pytest.raises(ValidationError, match="NIMBORA_GITHUB_API_URL"):
+        prod(github_api_url="http://127.0.0.1:9999")
+
+
+def test_single_line_pem_keys_are_unescaped() -> None:
+    settings = Settings(
+        _env_file=None, github_private_key="-----BEGIN KEY-----\\nabc\\n-----END KEY-----"
+    )
+    assert settings.github_private_key is not None
+    assert settings.github_private_key.get_secret_value().count("\n") == 2

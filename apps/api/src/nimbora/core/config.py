@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -41,6 +42,10 @@ class Settings(BaseSettings):
     database_max_overflow: int = Field(default=10, ge=0, le=100)
     database_statement_timeout_ms: int = Field(default=30_000, ge=100)
 
+    # Role the API connects as (non-superuser, no BYPASSRLS). When set while running migrations,
+    # the migration grants this role the minimum privileges it needs.
+    database_app_role: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_]{0,62}$")
+
     redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
     redis_socket_timeout_seconds: float = Field(default=2.0, gt=0)
 
@@ -48,6 +53,47 @@ class Settings(BaseSettings):
     trusted_hosts: CommaList = Field(default_factory=lambda: ["localhost", "127.0.0.1"])
     max_request_body_bytes: int = Field(default=1_048_576, ge=1024)
     readiness_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
+
+    # Temporal (workflows). Unset disables features that need it; they answer 503 with a reason.
+    temporal_address: str | None = None
+    temporal_namespace: str = "default"
+    temporal_task_queue: str = "nimbora"
+
+    # Filesystem artifact store shared by the API and the worker (source snapshots).
+    artifacts_dir: Path = Path("var/artifacts")
+    upload_max_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
+    snapshot_max_bytes: int = Field(default=100 * 1024 * 1024, ge=1024)
+    webhook_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
+
+    # Builds (BuildKit). Unset buildkit_addr disables builds (endpoints answer 503).
+    buildkit_addr: str | None = Field(default=None, pattern=r"^(tcp|unix)://[A-Za-z0-9._:/-]+$")
+    buildctl_path: str = "buildctl"
+    registry: str = Field(default="registry:5000", pattern=r"^[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+    registry_prefix: str = Field(default="nimbora", pattern=r"^[a-z0-9]+([._-][a-z0-9]+)*$")
+    registry_insecure: bool = False  # plain HTTP registry (the bundled one on a private network)
+    registry_username: str | None = None
+    registry_password: SecretStr | None = None
+    build_timeout_seconds: int = Field(default=1800, ge=60, le=6 * 3600)
+    build_log_max_bytes: int = Field(default=5 * 1024 * 1024, ge=64 * 1024)
+    build_context_max_bytes: int = Field(default=500 * 1024 * 1024, ge=1024 * 1024)
+    builds_per_org_limit: int = Field(default=2, ge=1, le=50)
+    # Where build contexts are extracted (defaults to the system temp dir).
+    build_work_dir: Path | None = None
+
+    # GitHub App. All of app_id, app_slug, client_id, client_secret, private_key, webhook_secret
+    # must be set for GitHub features to be enabled.
+    github_app_id: int | None = None
+    github_app_slug: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")
+    github_client_id: str | None = None
+    github_client_secret: SecretStr | None = None
+    github_private_key: SecretStr | None = None
+    github_webhook_secret: SecretStr | None = None
+    github_api_url: str = "https://api.github.com"
+    github_web_url: str = "https://github.com"
+
+    signup_enabled: bool = True
+    session_idle_days: int = Field(default=7, ge=1, le=90)
+    session_absolute_days: int = Field(default=30, ge=1, le=365)
 
     expose_openapi: bool | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -69,6 +115,40 @@ class Settings(BaseSettings):
             if origin.endswith("/"):
                 raise ValueError(f"CORS origin must not end with '/': {origin!r}")
         return value
+
+    @field_validator(
+        "temporal_address",
+        "github_app_id",
+        "github_app_slug",
+        "github_client_id",
+        "github_client_secret",
+        "github_private_key",
+        "github_webhook_secret",
+        "database_app_role",
+        "buildkit_addr",
+        "registry_username",
+        "registry_password",
+        mode="before",
+    )
+    @classmethod
+    def _empty_is_unset(cls, value: object) -> object:
+        # Docker Compose passes unset variables as empty strings ("${VAR:-}").
+        return None if value == "" else value
+
+    @field_validator("github_private_key", mode="before")
+    @classmethod
+    def _unescape_private_key(cls, value: object) -> object:
+        # Allow PEM keys passed in one-line env vars with literal "\n" sequences.
+        if isinstance(value, str) and "\\n" in value:
+            return value.replace("\\n", "\n")
+        return value
+
+    @field_validator("github_api_url", "github_web_url")
+    @classmethod
+    def _validate_github_urls(cls, value: str) -> str:
+        if not value.startswith("https://") and not value.startswith("http://127.0.0.1"):
+            raise ValueError("GitHub URLs must use https://")
+        return value.rstrip("/")
 
     @field_validator("database_url")
     @classmethod
@@ -101,6 +181,9 @@ class Settings(BaseSettings):
             problems.append("NIMBORA_CORS_ORIGINS must not contain '*'")
         if "*" in self.trusted_hosts or not self.trusted_hosts:
             problems.append("NIMBORA_TRUSTED_HOSTS must list explicit host names")
+        for name in ("github_api_url", "github_web_url"):
+            if not getattr(self, name).startswith("https://"):
+                problems.append(f"NIMBORA_{name.upper()} must use https://")
         if problems:
             raise ValueError("Insecure production configuration: " + "; ".join(problems))
         return self
@@ -108,6 +191,19 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def github_enabled(self) -> bool:
+        return all(
+            (
+                self.github_app_id,
+                self.github_app_slug,
+                self.github_client_id,
+                self.github_client_secret,
+                self.github_private_key,
+                self.github_webhook_secret,
+            )
+        )
 
     @property
     def openapi_enabled(self) -> bool:

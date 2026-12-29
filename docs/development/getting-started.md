@@ -10,25 +10,40 @@
 
 ```bash
 make setup                      # uv sync + pnpm install
-cp deploy/compose/.env.example deploy/compose/.env   # set POSTGRES_PASSWORD and NIMBORA_SECRET_KEY
+cp deploy/compose/.env.example deploy/compose/.env   # set all three passwords/secrets
 make services                   # start Postgres + Valkey on 127.0.0.1
 ```
 
-Create `apps/api/.env` (git-ignored) so the API can reach them:
+Run migrations as the database owner. They grant the least-privilege `nimbora_app` role (created
+by `deploy/compose/postgres-init/` on first start) what it needs:
 
 ```bash
-NIMBORA_DATABASE_URL=postgresql+asyncpg://nimbora:<POSTGRES_PASSWORD>@localhost:5432/nimbora
+cd apps/api
+NIMBORA_DATABASE_URL=postgresql+asyncpg://nimbora:<POSTGRES_PASSWORD>@localhost:5432/nimbora \
+NIMBORA_DATABASE_APP_ROLE=nimbora_app uv run alembic upgrade head
+```
+
+Create `apps/api/.env` (git-ignored) so the API connects as the app role. Row-level security
+does not apply to superusers, so do not run the API as `nimbora`:
+
+```bash
+NIMBORA_DATABASE_URL=postgresql+asyncpg://nimbora_app:<NIMBORA_APP_DB_PASSWORD>@localhost:5432/nimbora
 NIMBORA_REDIS_URL=redis://localhost:6379/0
 ```
 
-Run the API and web app in two terminals:
+Start Temporal (`docker compose -f deploy/compose/docker-compose.yml up -d temporal`, or
+`temporal server start-dev` from the Temporal CLI), add `NIMBORA_TEMPORAL_ADDRESS=localhost:7233`
+to `apps/api/.env`, then run the API, worker, and web app in three terminals:
 
 ```bash
-cd apps/api && uv run alembic upgrade head && uv run uvicorn nimbora.main:create_app --factory --reload
+cd apps/api && uv run uvicorn nimbora.main:create_app --factory --reload
+cd apps/api && uv run python -m nimbora.worker
 cd apps/web && NIMBORA_API_URL=http://localhost:8000 pnpm dev
 ```
 
-Open <http://localhost:3000/status>.
+GitHub is optional; see [docs/integrations/github-app.md](../integrations/github-app.md).
+
+Open <http://localhost:3000> and create an account.
 
 ## Tests
 
@@ -36,7 +51,11 @@ Open <http://localhost:3000/status>.
 make check
 ```
 
-Integration tests run only when both variables are set (CI always sets them):
+Integration tests run only when both variables are set (CI always sets them). They also start a
+Temporal dev server (downloaded automatically; set `NIMBORA_TEST_TEMPORAL_CLI` to use a local
+`temporal` binary) and a simulated GitHub on 127.0.0.1. The database URL
+must be a superuser or owner: the suite creates a throwaway database, migrates it, and runs the
+API as a separate `NOSUPERUSER NOBYPASSRLS` role so row-level security is actually tested.
 
 ```bash
 # Use a separate database: the migration test creates and drops temporary databases.
@@ -60,7 +79,19 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `DATABASE_URL` | `postgresql+asyncpg://nimbora:nimbora@localhost:5432/nimbora` | Must use `postgresql+asyncpg://`. |
 | `DATABASE_POOL_SIZE` / `DATABASE_MAX_OVERFLOW` | `10` / `10` | |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | `30000` | Applied per connection. |
-| `REDIS_URL` | `redis://localhost:6379/0` | `redis://`, `rediss://`, or `unix://`. |
+| `DATABASE_APP_ROLE` | unset | Migrations only: role to grant least privilege to. |
+| `REDIS_URL` | `redis://localhost:6379/0` | `redis://`, `rediss://`, or `unix://`. Auth endpoints return `503` if it is down. |
+| `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` / `TEMPORAL_TASK_QUEUE` | unset / `default` / `nimbora` | Unset: detection answers `503`. |
+| `ARTIFACTS_DIR` | `var/artifacts` (`/app/var/artifacts` in the image) | Shared by API and worker. |
+| `UPLOAD_MAX_BYTES` / `SNAPSHOT_MAX_BYTES` / `WEBHOOK_MAX_BYTES` | 50 MiB / 100 MiB / 25 MiB | |
+| `BUILDKIT_ADDR` | unset | `tcp://buildkit:1234` in Compose. Unset: builds answer `503`. |
+| `REGISTRY` / `REGISTRY_PREFIX` / `REGISTRY_INSECURE` | `registry:5000` / `nimbora` / `false` | Images are `<registry>/<prefix>/<org_id>/<project_id>:<build_id>`. |
+| `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | unset | Written to a 0600 Docker config for each build; never on the command line. |
+| `BUILD_TIMEOUT_SECONDS` / `BUILD_LOG_MAX_BYTES` / `BUILD_CONTEXT_MAX_BYTES` | 1800 / 5 MiB / 500 MiB | |
+| `BUILDS_PER_ORG_LIMIT` | `2` | Queued plus running builds per organization. |
+| `GITHUB_*` | unset | See the GitHub App guide. All six required values must be set. |
+| `SIGNUP_ENABLED` | `true` | When `false`, only the first user or invited people can sign up. |
+| `SESSION_IDLE_DAYS` / `SESSION_ABSOLUTE_DAYS` | `7` / `30` | |
 | `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Exact names or `*.example.com`. `*` is rejected in production. |
 | `CORS_ORIGINS` | empty (CORS off) | Exact origins, e.g. `https://nimbora.example.com`. |
 | `MAX_REQUEST_BODY_BYTES` | `1048576` | Larger bodies get `413`. |
@@ -68,4 +99,10 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `EXPOSE_OPENAPI` | on, off in production | Serves `/api/v1/openapi.json` and `/api/v1/docs`. |
 | `LOG_LEVEL` / `LOG_FORMAT` | `INFO` / `console` (`json` in production) | |
 
+Uvicorn reads `FORWARDED_ALLOW_IPS` (default `127.0.0.1` in the image): the peers allowed to set
+`X-Forwarded-For`. Set it to your web tier / reverse proxy addresses so per-IP rate limits see
+real clients.
+
 Web: `NIMBORA_API_URL` (server-side only), default `http://localhost:8000`.
+`NIMBORA_COOKIE_SECURE` (default `true` in production builds) controls the session cookie's
+`Secure` flag; set `false` only when serving over plain HTTP on a non-localhost address.

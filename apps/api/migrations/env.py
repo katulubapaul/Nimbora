@@ -10,9 +10,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nimbora.core.config import Settings
-from nimbora.core.db import Base
-
-# Import modules that define ORM models here so autogenerate can see them (Phase 2+).
+from nimbora.models import Base  # imports every module's models
 
 config = context.config
 if config.config_file_name is not None:

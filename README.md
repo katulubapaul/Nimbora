@@ -13,15 +13,21 @@ checks, policy enforcement, audit logging, and human approval for sensitive oper
 
 ## Project status
 
-**Early development. Phase 1 (foundation) is complete; nothing user-facing beyond a system status
-page works yet.** See the [roadmap](docs/roadmap.md).
+**Early development. Phases 1–2, 3a, and 3b are complete: accounts, organizations, roles,
+projects, environments, API tokens, an audit log, GitHub App connection, archive uploads,
+automatic detection of how an app should be built and run, and container image builds with
+rootless BuildKit. Nothing is deployed yet (Phase 3c).**
+See the [roadmap](docs/roadmap.md).
 
-| Works today (Phase 1) | Not built yet |
+| Works today | Not built yet |
 |---|---|
-| API skeleton with health/readiness, RFC 9457 errors, request IDs, security headers, body limits, trusted hosts, production config checks, redacted JSON logs | Sign-in, organizations, projects (Phase 2) |
-| Async Postgres + Alembic tooling, Redis/Valkey client | GitHub integration, builds, deployments (Phase 3) |
-| Next.js UI shell with live system status and strict nonce-based CSP | AWS provisioning (Phase 4) |
-| Docker images, Docker Compose stack, CI | Monitoring, domains, scanning, cost (Phase 5), AI agents (Phase 6), Azure/GCP (Phase 7) |
+| Accounts (email + password), sessions, org-scoped API tokens | GitHub sign-in, MFA, email delivery |
+| Organizations, roles (owner/admin/developer/viewer), invitation links | Releases and deployments (3c) |
+| Container image builds (rootless BuildKit, bundled registry, live logs, builds on push) | Per-organization builders, restricted build egress |
+| GitHub App connection, archive uploads, app detection (Node, Python, Go, Docker, static) | Verification against real GitHub (tested against a simulated GitHub so far) |
+| Projects and environments | AWS provisioning (Phase 4) |
+| Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, secrets, cost (Phase 5) |
+| Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |
 
 ## Quick start
 
@@ -29,12 +35,17 @@ Requirements: Docker with Compose v2.
 
 ```bash
 cp deploy/compose/.env.example deploy/compose/.env
-# Edit deploy/compose/.env and set POSTGRES_PASSWORD and NIMBORA_SECRET_KEY to random values:
+# Edit deploy/compose/.env and set POSTGRES_PASSWORD, NIMBORA_APP_DB_PASSWORD,
+# NIMBORA_REGISTRY_PASSWORD, and NIMBORA_SECRET_KEY to random values:
 #   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose -f deploy/compose/docker-compose.yml up -d --build
 ```
 
-Then open <http://localhost:3000/status>. The API is at <http://localhost:8000>
+Builds use rootless BuildKit. On Ubuntu 23.10 and later, allow unprivileged user namespaces first:
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+
+Then open <http://localhost:3000> and create an account. To make the instance invitation-only
+afterwards, set `NIMBORA_SIGNUP_ENABLED=false` and restart. The API is at <http://localhost:8000>
 (`/healthz`, `/readyz`, `/api/v1/system/info`, interactive docs at `/api/v1/docs` outside production).
 
 For working on the code without containers, see

@@ -26,7 +26,7 @@ function describeError(error: ApiError): string {
 }
 
 export default async function StatusPage() {
-  const api = serverApi();
+  const api = await serverApi();
   const [readiness, info] = await Promise.all([api.readiness(), api.systemInfo()]);
 
   return (

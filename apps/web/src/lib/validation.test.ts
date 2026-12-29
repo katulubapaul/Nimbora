@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+
+import { githubSource, specConfirm } from "./validation";
+
+const baseSpec = {
+  runtime: "python",
+  framework: "fastapi",
+  runtime_version: "",
+  package_manager: "uv",
+  install_command: "uv sync",
+  build_command: "",
+  start_command: "uv run uvicorn main:app",
+  output_directory: "",
+  dockerfile: "",
+  port: "8000",
+  services: ["postgres"],
+  env_vars: "DATABASE_URL, SECRET_KEY\nDEBUG",
+};
+
+describe("specConfirm", () => {
+  it("normalizes empty strings, ports, and env var lists", () => {
+    const out = specConfirm.parse(baseSpec);
+    expect(out.build_command).toBeNull();
+    expect(out.port).toBe(8000);
+    expect(out.env_vars).toEqual(["DATABASE_URL", "SECRET_KEY", "DEBUG"]);
+  });
+
+  it("accepts the repository root as a static output directory", () => {
+    expect(specConfirm.parse({ ...baseSpec, runtime: "static", output_directory: "." }).output_directory).toBe(".");
+  });
+
+  it.each([
+    [{ start_command: "uvicorn main:app\nrm -rf /" }, "start_command"],
+    [{ output_directory: "./dist" }, "output_directory"],
+    [{ port: "70000" }, "port"],
+    [{ env_vars: "lower_case" }, "env_vars"],
+    [{ output_directory: "../dist" }, "output_directory"],
+    [{ runtime: "php" }, "runtime"],
+  ])("rejects %j", (patch, field) => {
+    const result = specConfirm.safeParse({ ...baseSpec, ...patch });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.path[0]).toBe(field);
+  });
+});
+
+describe("githubSource", () => {
+  const repo = "01a2c270-a831-7f1c-ab82-22038045a244:9001";
+  it("accepts a repository with optional branch and root", () => {
+    expect(githubSource.parse({ repo, branch: "", root_directory: "apps/web" }).root_directory).toBe("apps/web");
+  });
+  it.each([
+    { repo: "9001", branch: "", root_directory: "" },
+    { repo, branch: "../main", root_directory: "" },
+    { repo, branch: "", root_directory: "../../etc" },
+  ])("rejects %j", (input) => {
+    expect(githubSource.safeParse(input).success).toBe(false);
+  });
+});

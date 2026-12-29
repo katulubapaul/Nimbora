@@ -18,14 +18,14 @@ export const roadmap: readonly Phase[] = [
   {
     number: 2,
     title: "Identity and tenancy",
-    summary: "Sign-in, organizations, roles, projects, environments, audit log.",
-    status: "next",
+    summary: "Sign-in, organizations, roles, invitations, projects, environments, API tokens, audit log.",
+    status: "done",
   },
   {
     number: 3,
     title: "Source to release",
     summary: "GitHub integration, app detection, isolated builds, deployments, rollbacks.",
-    status: "planned",
+    status: "next",
   },
   {
     number: 4,

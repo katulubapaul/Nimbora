@@ -78,7 +78,7 @@ jobs:
           package_json_file: apps/web/package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version: "26" # same major as the node:26-alpine runtime image
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -89,6 +89,49 @@ jobs:
       - name: Dependency audit (production deps, high and critical)
         run: pnpm audit --prod --audit-level high
 
+  builds-e2e:
+    name: Real builds (rootless BuildKit + registry)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      NIMBORA_TEST_BUILDKIT_ADDR: tcp://127.0.0.1:1234
+      NIMBORA_TEST_REGISTRY: registry:5000
+      NIMBORA_TEST_REGISTRY_PULL: 127.0.0.1:5000
+      NIMBORA_TEST_REGISTRY_USER: nimbora
+      NIMBORA_TEST_REGISTRY_PASSWORD: ci-only-registry
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Allow unprivileged user namespaces (rootless BuildKit; Ubuntu 23.10+ restricts them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Start an authenticated registry and rootless BuildKit on a private network
+        run: |
+          docker network create builder
+          mkdir -p /tmp/auth
+          printf '%s' "$NIMBORA_TEST_REGISTRY_PASSWORD" | docker run --rm -i --entrypoint htpasswd httpd:2.4-alpine -Bin nimbora > /tmp/auth/htpasswd
+          docker run -d --name registry --network builder -p 127.0.0.1:5000:5000 -v /tmp/auth:/auth:ro \
+            -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=nimbora -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
+            -e OTEL_TRACES_EXPORTER=none registry:3.1.5
+          docker run -d --name buildkitd --network builder -p 127.0.0.1:1234:1234 \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+            moby/buildkit:v0.35.2-rootless --addr tcp://0.0.0.0:1234
+          docker create --name bk moby/buildkit:v0.35.2 >/dev/null && docker cp bk:/usr/bin/buildctl /usr/local/bin/buildctl && docker rm bk
+          for i in $(seq 1 30); do buildctl --addr tcp://127.0.0.1:1234 debug workers && break; sleep 1; done
+          printf '%s' "$NIMBORA_TEST_REGISTRY_PASSWORD" | docker login 127.0.0.1:5000 -u nimbora --password-stdin
+      - name: Build fixture apps with Nimbora's pipeline, then run them
+        run: |
+          set -o pipefail
+          uv run pytest tests/buildkit -v -rs -s | tee /tmp/bk.txt || (docker logs buildkitd 2>&1 | tail -50; exit 1)
+          ! grep -q SKIPPED /tmp/bk.txt
+
   images:
     name: Container images
     runs-on: ubuntu-latest
@@ -96,9 +139,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Allow unprivileged user namespaces (rootless BuildKit; Ubuntu 23.10+ restricts them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Validate Compose file
         env:
           POSTGRES_PASSWORD: ci-only
+          NIMBORA_APP_DB_PASSWORD: ci-only-app
+          NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
         run: docker compose -f deploy/compose/docker-compose.yml config --quiet
       - run: docker build -t nimbora-api:ci apps/api
@@ -110,6 +157,8 @@ jobs:
       - name: Smoke test the stack
         env:
           POSTGRES_PASSWORD: ci-only
+          NIMBORA_APP_DB_PASSWORD: ci-only-app
+          NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
         run: |
           docker compose -f deploy/compose/docker-compose.yml up -d --build
@@ -123,9 +172,50 @@ jobs:
             sleep 3
           done
           curl -fsS http://127.0.0.1:3000/status | grep -q "Operational"
+          # Sign up through the API and use the session (exercises the app DB role and RLS grants).
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/auth/signup \
+            -H 'content-type: application/json' \
+            -d '{"email":"ci@example.com","password":"ci smoke test password","display_name":"CI"}' \
+            | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/orgs -H "authorization: Bearer $TOKEN" \
+            -H 'content-type: application/json' -d '{"slug":"ci","name":"CI"}'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/orgs/ci/projects -H "authorization: Bearer $TOKEN" \
+            -H 'content-type: application/json' -d '{"slug":"web","name":"Web"}'
+          curl -fsS http://127.0.0.1:8000/api/v1/orgs/ci/audit-events -H "authorization: Bearer $TOKEN" \
+            | grep -q project.create
+          # Source → detection → confirm → build (rootless BuildKit) → pull and run the image.
+          API=http://127.0.0.1:8000/api/v1/orgs/ci/projects/web
+          AUTH="authorization: Bearer $TOKEN"
+          mkdir -p /tmp/site && echo '<h1>nimbora-ci-ok</h1>' > /tmp/site/index.html
+          tar -czf /tmp/site.tar.gz -C /tmp site
+          curl -fsS -X POST $API/source/upload -H "$AUTH" -F "file=@/tmp/site.tar.gz"
+          DET=$(curl -fsS -X POST $API/detections -H "$AUTH" | jq -r .id)
+          for i in $(seq 1 30); do
+            S=$(curl -fsS $API/detections/$DET -H "$AUTH" | jq -r .status); echo "detection: $S"
+            [ "$S" = succeeded ] && break; [ "$S" = failed ] && exit 1; sleep 2
+          done
+          curl -fsS -X PUT $API/detections/$DET/confirmed-spec -H "$AUTH" -H 'content-type: application/json' \
+            -d '{"runtime":"static","output_directory":"."}'
+          BUILD=$(curl -fsS -X POST $API/builds -H "$AUTH" | jq -r .id)
+          for i in $(seq 1 90); do
+            S=$(curl -fsS $API/builds/$BUILD -H "$AUTH" | jq -r .status); echo "build: $S"
+            [ "$S" = succeeded ] && break; [ "$S" = failed ] && break; sleep 3
+          done
+          curl -fsS "$API/builds/$BUILD/logs" -H "$AUTH" | jq -r .content | tail -40
+          test "$S" = succeeded
+          REF=$(curl -fsS $API/builds/$BUILD -H "$AUTH" | jq -r '.image_ref + "@" + .image_digest' | sed 's#^registry:5000#127.0.0.1:5000#; s#:[^:@]*@#@#')
+          echo ci-only-registry | docker login 127.0.0.1:5000 -u nimbora --password-stdin
+          docker run -d --name built -p 127.0.0.1:8099:8080 "$REF"
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8099/ && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8099/ | grep -q nimbora-ci-ok
+          test "$(docker image inspect -f '{{.Config.User}}' "$REF")" != ""
+          # The API must not be able to reach BuildKit (separate network).
+          ! docker compose -f deploy/compose/docker-compose.yml exec -T api python -c "import socket; socket.create_connection(('buildkit', 1234), 3)"
       - name: Compose logs on failure
         if: failure()
         env:
           POSTGRES_PASSWORD: ci-only
+          NIMBORA_APP_DB_PASSWORD: ci-only-app
+          NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
         run: docker compose -f deploy/compose/docker-compose.yml logs --no-color

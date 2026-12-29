@@ -34,7 +34,9 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico).*)",
+      // The upload route handler is excluded: it returns JSON (no CSP needed), and the proxy
+      // would buffer and truncate request bodies over 10 MB.
+      source: "/((?!_next/static|_next/image|favicon.ico|orgs/[^/]+/projects/[^/]+/source/upload$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

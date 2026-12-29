@@ -61,9 +61,54 @@ class NimboraError(Exception):
     code: str = "bad-request"
     title: str = "Bad request"
 
-    def __init__(self, detail: str | None = None) -> None:
+    def __init__(self, detail: str | None = None, *, headers: dict[str, str] | None = None) -> None:
         super().__init__(detail or self.title)
         self.detail = detail
+        self.headers = headers
+
+
+class UnauthorizedError(NimboraError):
+    status_code = 401
+    code = "unauthorized"
+    title = "Authentication required"
+
+    def __init__(self, detail: str | None = None) -> None:
+        super().__init__(detail, headers={"WWW-Authenticate": "Bearer"})
+
+
+class ForbiddenError(NimboraError):
+    status_code = 403
+    code = "forbidden"
+    title = "Permission denied"
+
+
+class NotFoundError(NimboraError):
+    status_code = 404
+    code = "not-found"
+    title = "Not Found"
+
+
+class ConflictError(NimboraError):
+    status_code = 409
+    code = "conflict"
+    title = "Conflict"
+
+
+class RateLimitedError(NimboraError):
+    status_code = 429
+    code = "rate-limited"
+    title = "Too many requests"
+
+    def __init__(self, *, retry_after: int) -> None:
+        super().__init__(
+            "Too many attempts. Try again later.", headers={"Retry-After": str(retry_after)}
+        )
+
+
+class ServiceUnavailableError(NimboraError):
+    status_code = 503
+    code = "service-unavailable"
+    title = "Service unavailable"
 
 
 def problem_code_for_status(status: int) -> str:
@@ -143,7 +188,7 @@ def _nimbora_error_handler(request: Request, exc: Exception) -> Response:
     problem = build_problem(
         exc.status_code, scope=request.scope, code=exc.code, title=exc.title, detail=exc.detail
     )
-    return problem_response(problem)
+    return problem_response(problem, headers=exc.headers)
 
 
 def register_exception_handlers(app: FastAPI) -> None:

@@ -9,6 +9,12 @@ updates:
   - package-ecosystem: npm
     directory: /apps/web
     schedule: { interval: weekly }
+    ignore:
+      # typescript-eslint does not support TypeScript 7 yet
+      # (https://github.com/typescript-eslint/typescript-eslint/issues/10940). Remove this rule
+      # once it does, and upgrade TypeScript and typescript-eslint together.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       web-minor:
         update-types: [minor, patch]
@@ -18,3 +24,8 @@ updates:
   - package-ecosystem: docker
     directories: [/apps/api, /apps/web]
     schedule: { interval: weekly }
+    ignore:
+      # The API runtime image must use the same Python minor version as the uv build image
+      # (the virtualenv is copied between stages). Change both together, by hand, in one PR.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
