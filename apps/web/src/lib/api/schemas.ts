@@ -250,6 +250,32 @@ export const detectionSchema = z.object({
   updated_at: timestamp,
 });
 
+export const buildSchema = z.object({
+  id: z.string(),
+  status: z.enum(["queued", "running", "succeeded", "failed", "canceled"]),
+  trigger: z.enum(["manual", "push"]),
+  ref: z.string().nullable(),
+  commit_sha: z.string().nullable(),
+  root_directory: z.string(),
+  spec: specFieldsSchema,
+  image_ref: z.string(),
+  image_digest: z.string().nullable(),
+  error: z.string().nullable(),
+  log_bytes: z.number(),
+  started_at: timestamp.nullable(),
+  finished_at: timestamp.nullable(),
+  created_at: timestamp,
+});
+
+export const buildLogSchema = z.object({
+  content: z.string(),
+  offset: z.number(),
+  next_offset: z.number(),
+  complete: z.boolean(),
+});
+
+export const buildsStatusSchema = z.object({ enabled: z.boolean(), reason: z.string().nullable() });
+
 export function pageSchema<T extends z.ZodType>(item: T) {
   return z.object({ items: z.array(item), next_cursor: z.string().nullable() });
 }
@@ -276,4 +302,5 @@ export type Snapshot = z.infer<typeof snapshotSchema>;
 export type AppSpec = z.infer<typeof appSpecSchema>;
 export type SpecFields = z.infer<typeof specFieldsSchema>;
 export type Detection = z.infer<typeof detectionSchema>;
+export type Build = z.infer<typeof buildSchema>;
 export type Page<T> = { items: T[]; next_cursor: string | null };

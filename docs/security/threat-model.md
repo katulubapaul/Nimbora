@@ -35,7 +35,7 @@ every phase; each phase spec lists the threats it addresses.
 | T-04 | Info disclosure | Cross-tenant data access (IDOR) | Org-scoped queries, path-based tenancy with membership check, Postgres RLS, 404 for non-members, composite FKs, tests | 2 ✓ |
 | T-05 | Elevation | Role escalation (developer grants self admin) | Permission checks on membership changes; only owners manage owners; invitations capped at inviter's role; token scopes capped at creator's role; last-owner invariant | 2 ✓ |
 | T-06 | Info disclosure | Secrets in logs, errors, or IaC state | Redacting log processor, `SecretStr`, generic error bodies, secrets passed via cloud secret store refs not plaintext | 1 (logs/errors), 5 |
-| T-07 | Elevation | Malicious repo code escapes build and reaches control plane | Builds in isolated ephemeral runners (rootless BuildKit, no host Docker socket), no DB/KEK access, egress policy, CPU/mem/time limits | 3 |
+| T-07 | Elevation | Malicious repo code escapes build and reaches control plane | Rootless BuildKit in its own container on a `builder` network without access to Postgres, Valkey, Temporal, or the API; no host Docker socket; CPU, memory, PID, and time limits; registry credentials only in a 0600 file on the worker. Residual: build steps have internet egress; the cache is shared across orgs; no mTLS between worker and BuildKit | 3b ✓ (residuals tracked for Phase 7) |
 | T-08 | Elevation | Over-privileged cloud role | Minimal IAM policy template, external ID (confused-deputy), per-environment permission boundaries, session duration ≤ 1 h | 4 |
 | T-09 | Tampering | Prompt injection via repo content/logs causes agent to take harmful action | Agents cannot execute; write tools only create proposals; proposals go through policy and human approval; tool calls are authorized as invoking user | 6 |
 | T-10 | Info disclosure | Sensitive data sent to model provider | Org-level AI opt-out, secret redaction before prompt assembly, provider choice incl. self-hosted models | 6 |
@@ -51,6 +51,8 @@ every phase; each phase spec lists the threats it addresses.
 | T-20 | Elevation | Stolen or over-scoped API token | Org-bound tokens, scopes ∩ creator's current role, no token/owner management scopes, expiry ≤ 365 days, revocation, revoked when the member leaves | 2 ✓ |
 | T-21 | Tampering | Open redirect after sign-in (`?next=`) | Only same-site relative paths accepted | 2 ✓ |
 | T-22 | Spoofing | Installation hijacking: forged `installation_id` in the GitHub callback links someone else's repositories | Single-use state bound to user and org; GitHub must confirm via the user's OAuth token that the user can access the installation; one org per installation | 3a ✓ |
+| T-24 | Tampering | Dockerfile injection through spec values (commands, versions) | Generated Dockerfiles use fixed instructions; values only as JSON strings in exec form, validated tags, or integers; control characters rejected | 3b ✓ |
+| T-25 | Info disclosure | Repository secrets (`.env`) baked into images | `.git`, `.env`, `.env.*` always added to `.dockerignore`; verified in CI by inspecting a built image | 3b ✓ |
 | T-23 | Elevation / DoS | Hostile archives (zip slip, symlinks, bombs) during analysis | Archives are never extracted or executed; only regular files with clean relative paths are visible; limits on entries, declared size, and per-file reads; upload ≤ 50 MiB, snapshot ≤ 100 MiB | 3a ✓ |
 
 ## Residual risks and assumptions

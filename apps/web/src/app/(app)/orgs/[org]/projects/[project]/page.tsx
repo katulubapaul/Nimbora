@@ -2,9 +2,16 @@ import { ActionForm, CheckboxField, Field, SelectField } from "@/components/form
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { seg } from "@/lib/api/client";
-import { environmentKinds, environmentSchema, pageSchema, projectSchema } from "@/lib/api/schemas";
+import {
+  detectionSchema,
+  environmentKinds,
+  environmentSchema,
+  pageSchema,
+  projectSchema,
+} from "@/lib/api/schemas";
 import { requireOrg, requireUser, unwrap } from "@/lib/api/server";
 
+import { BuildsSection } from "./builds-section";
 import { DetectionSection } from "./detection-section";
 import { SourceSection } from "./source-section";
 import {
@@ -30,6 +37,9 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
     await api.get(`${base}/environments`, pageSchema(environmentSchema), { query: { limit: 200 } }),
   );
   const advanced = me.ui_mode === "advanced";
+  const confirmed = unwrap(
+    await api.get(`${base}/detections`, pageSchema(detectionSchema), { query: { limit: 50 } }),
+  );
   const canWriteEnv = org.permissions.includes("environment:write");
   const canDelete = org.permissions.includes("project:delete");
 
@@ -47,6 +57,12 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
 
       <SourceSection api={api} org={org} projectSlug={project.slug} advanced={advanced} />
       <DetectionSection api={api} org={org} projectSlug={project.slug} advanced={advanced} />
+      <BuildsSection
+        api={api}
+        org={org}
+        projectSlug={project.slug}
+        hasConfirmedSpec={confirmed.items.some((d) => d.confirmed_at !== null)}
+      />
 
       <section aria-labelledby="envs-heading" className="space-y-3">
         <h3 id="envs-heading" className="font-heading text-lg font-semibold">

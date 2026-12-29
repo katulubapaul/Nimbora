@@ -84,6 +84,11 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` / `TEMPORAL_TASK_QUEUE` | unset / `default` / `nimbora` | Unset: detection answers `503`. |
 | `ARTIFACTS_DIR` | `var/artifacts` (`/app/var/artifacts` in the image) | Shared by API and worker. |
 | `UPLOAD_MAX_BYTES` / `SNAPSHOT_MAX_BYTES` / `WEBHOOK_MAX_BYTES` | 50 MiB / 100 MiB / 25 MiB | |
+| `BUILDKIT_ADDR` | unset | `tcp://buildkit:1234` in Compose. Unset: builds answer `503`. |
+| `REGISTRY` / `REGISTRY_PREFIX` / `REGISTRY_INSECURE` | `registry:5000` / `nimbora` / `false` | Images are `<registry>/<prefix>/<org_id>/<project_id>:<build_id>`. |
+| `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | unset | Written to a 0600 Docker config for each build; never on the command line. |
+| `BUILD_TIMEOUT_SECONDS` / `BUILD_LOG_MAX_BYTES` / `BUILD_CONTEXT_MAX_BYTES` | 1800 / 5 MiB / 500 MiB | |
+| `BUILDS_PER_ORG_LIMIT` | `2` | Queued plus running builds per organization. |
 | `GITHUB_*` | unset | See the GitHub App guide. All six required values must be set. |
 | `SIGNUP_ENABLED` | `true` | When `false`, only the first user or invited people can sign up. |
 | `SESSION_IDLE_DAYS` / `SESSION_ABSOLUTE_DAYS` | `7` / `30` | |

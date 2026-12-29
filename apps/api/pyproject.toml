@@ -53,6 +53,8 @@ ignore = []
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "E501", "ASYNC240"]  # fixture data is easier to read unwrapped
 "migrations/**" = ["N999", "E501"]
+# The real-BuildKit tests drive the docker CLI with fixed arguments.
+"tests/buildkit/**" = ["S101", "S603", "S607", "ASYNC221", "E501"]
 # Permission names such as "token:write" are not secrets.
 "src/nimbora/modules/orgs/permissions.py" = ["S105"]
 
@@ -75,7 +77,10 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 addopts = "-ra --strict-markers"
-markers = ["integration: requires real Postgres and Redis"]
+markers = [
+    "integration: requires real Postgres and Redis",
+    "buildkit: requires BuildKit, a registry, and Docker (CI builds-e2e job)",
+]
 
 [tool.coverage.run]
 source = ["nimbora"]
@@ -99,16 +104,23 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Module dependency order: detection -> sources -> projects -> orgs -> identity -> audit"
+name = "Module dependency order: builds -> detection -> sources -> projects -> orgs -> identity -> audit"
 type = "layers"
 containers = ["nimbora.modules"]
-layers = ["detection", "sources", "projects", "orgs", "identity", "audit"]
+layers = ["builds", "detection", "sources", "projects", "orgs", "identity", "audit"]
 
 [[tool.importlinter.contracts]]
 name = "Workflow code imports only the standard library, temporalio, and workflow types"
 type = "forbidden"
-source_modules = ["nimbora.modules.detection.workflows"]
-forbidden_modules = ["sqlalchemy", "httpx", "redis", "fastapi", "nimbora.core", "nimbora.modules.detection.activities", "nimbora.modules.detection.service"]
+source_modules = ["nimbora.modules.detection.workflows", "nimbora.modules.builds.workflows"]
+forbidden_modules = ["sqlalchemy", "httpx", "redis", "fastapi", "nimbora.core", "nimbora.modules.detection.activities", "nimbora.modules.detection.service", "nimbora.modules.builds.activities", "nimbora.modules.builds.service"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "builds does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.builds"]
+forbidden_modules = ["nimbora.modules.detection.models", "nimbora.modules.sources.models", "nimbora.modules.projects.models", "nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

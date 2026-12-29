@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -151,6 +152,27 @@ async def list_detections(
         db, stmt, AppDetection.id, limit=limit, cursor=cursor, newest_first=True
     )
     return Page[DetectionOut](items=[await _out(db, r) for r in rows], next_cursor=next_cursor)
+
+
+async def latest_confirmed(
+    db: AsyncSession, org_id: uuid.UUID, project_id: uuid.UUID
+) -> tuple[dict[str, Any], uuid.UUID] | None:
+    """The most recently confirmed spec (with the root directory it was detected in)."""
+    row = (
+        await db.execute(
+            select(AppDetection)
+            .where(
+                AppDetection.org_id == org_id,
+                AppDetection.project_id == project_id,
+                AppDetection.confirmed_at.is_not(None),
+            )
+            .order_by(AppDetection.confirmed_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None or row.confirmed_spec is None:
+        return None
+    return dict(row.confirmed_spec), row.id
 
 
 async def confirm(

@@ -15,19 +15,21 @@ from temporalio.worker import Worker
 from nimbora.core.config import get_settings
 from nimbora.core.logging import configure_logging, get_logger
 from nimbora.core.runtime import Runtime
+from nimbora.modules.builds.activities import BuildActivities
+from nimbora.modules.builds.workflows import BuildImageWorkflow
 from nimbora.modules.detection.activities import DetectionActivities
 from nimbora.modules.detection.workflows import DetectApplicationWorkflow
 
-WORKFLOWS = [DetectApplicationWorkflow]
+WORKFLOWS = [DetectApplicationWorkflow, BuildImageWorkflow]
 
 
 def build_worker(client: Client, runtime: Runtime) -> Worker:
-    detection = DetectionActivities(runtime)
+    activities = [*DetectionActivities(runtime).all(), *BuildActivities(runtime).all()]
     return Worker(
         client,
         task_queue=runtime.settings.temporal_task_queue,
         workflows=WORKFLOWS,
-        activities=detection.all(),  # type: ignore[arg-type]
+        activities=activities,  # type: ignore[arg-type]
         max_concurrent_activities=8,
     )
 

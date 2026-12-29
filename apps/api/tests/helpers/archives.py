@@ -11,7 +11,10 @@ Files = dict[str, str | bytes]
 
 
 def targz(
-    files: Files, root: str | None = "repo-abc123", extra: list[tarfile.TarInfo] | None = None
+    files: Files,
+    root: str | None = "repo-abc123",
+    extra: list[tarfile.TarInfo] | None = None,
+    modes: dict[str, int] | None = None,
 ) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
@@ -19,6 +22,7 @@ def targz(
             data = content.encode() if isinstance(content, str) else content
             info = tarfile.TarInfo(f"{root}/{name}" if root else name)
             info.size = len(data)
+            info.mode = (modes or {}).get(name, 0o644)
             tar.addfile(info, io.BytesIO(data))
         for member in extra or []:
             tar.addfile(member, io.BytesIO(b"x" * member.size) if member.isreg() else None)

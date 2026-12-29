@@ -56,7 +56,8 @@ const relPath = z
   .string()
   .trim()
   .max(255)
-  .refine((v) => v === "" || v.split("/").every((s) => /^[A-Za-z0-9._-]+$/.test(s) && s !== "." && s !== ".."), {
+  // "" and "." mean the root; otherwise relative segments, never "." or ".." inside a path.
+  .refine((v) => v === "" || v === "." || v.split("/").every((s) => /^[A-Za-z0-9._-]+$/.test(s) && s !== "." && s !== ".."), {
     message: "Use a relative path such as apps/web.",
   });
 

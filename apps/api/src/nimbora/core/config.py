@@ -65,6 +65,21 @@ class Settings(BaseSettings):
     snapshot_max_bytes: int = Field(default=100 * 1024 * 1024, ge=1024)
     webhook_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
 
+    # Builds (BuildKit). Unset buildkit_addr disables builds (endpoints answer 503).
+    buildkit_addr: str | None = Field(default=None, pattern=r"^(tcp|unix)://[A-Za-z0-9._:/-]+$")
+    buildctl_path: str = "buildctl"
+    registry: str = Field(default="registry:5000", pattern=r"^[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+    registry_prefix: str = Field(default="nimbora", pattern=r"^[a-z0-9]+([._-][a-z0-9]+)*$")
+    registry_insecure: bool = False  # plain HTTP registry (the bundled one on a private network)
+    registry_username: str | None = None
+    registry_password: SecretStr | None = None
+    build_timeout_seconds: int = Field(default=1800, ge=60, le=6 * 3600)
+    build_log_max_bytes: int = Field(default=5 * 1024 * 1024, ge=64 * 1024)
+    build_context_max_bytes: int = Field(default=500 * 1024 * 1024, ge=1024 * 1024)
+    builds_per_org_limit: int = Field(default=2, ge=1, le=50)
+    # Where build contexts are extracted (defaults to the system temp dir).
+    build_work_dir: Path | None = None
+
     # GitHub App. All of app_id, app_slug, client_id, client_secret, private_key, webhook_secret
     # must be set for GitHub features to be enabled.
     github_app_id: int | None = None
@@ -110,6 +125,9 @@ class Settings(BaseSettings):
         "github_private_key",
         "github_webhook_secret",
         "database_app_role",
+        "buildkit_addr",
+        "registry_username",
+        "registry_password",
         mode="before",
     )
     @classmethod
