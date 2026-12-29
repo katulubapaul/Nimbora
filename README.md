@@ -13,19 +13,21 @@ checks, policy enforcement, audit logging, and human approval for sensitive oper
 
 ## Project status
 
-**Early development. Phases 1–2, 3a, and 3b are complete: accounts, organizations, roles,
+**Early development. Phases 1–2 and 3a–3c are complete: accounts, organizations, roles,
 projects, environments, API tokens, an audit log, GitHub App connection, archive uploads,
-automatic detection of how an app should be built and run, and container image builds with
-rootless BuildKit. Nothing is deployed yet (Phase 3c).**
+automatic detection of how an app should be built and run, container image builds with rootless
+BuildKit, and deployments of those images to the local Docker host with rollbacks and approvals.
+Deployed apps are served over plain HTTP at `*.apps.localhost:8080` only, and get no
+environment variables, secrets, or databases yet.**
 See the [roadmap](docs/roadmap.md).
 
 | Works today | Not built yet |
 |---|---|
 | Accounts (email + password), sessions, org-scoped API tokens | GitHub sign-in, MFA, email delivery |
-| Organizations, roles (owner/admin/developer/viewer), invitation links | Releases and deployments (3c) |
+| Organizations, roles (owner/admin/developer/viewer), invitation links | App environment variables, secrets, and databases for deployed apps |
 | Container image builds (rootless BuildKit, bundled registry, live logs, builds on push) | Per-organization builders, restricted build egress |
 | GitHub App connection, archive uploads, app detection (Node, Python, Go, Docker, static) | Verification against real GitHub (tested against a simulated GitHub so far) |
-| Projects and environments | AWS provisioning (Phase 4) |
+| Projects and environments; deploy, roll back, and approve releases on the local Docker host | AWS provisioning (Phase 4) |
 | Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, secrets, cost (Phase 5) |
 | Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |
 
@@ -36,7 +38,7 @@ Requirements: Docker with Compose v2.
 ```bash
 cp deploy/compose/.env.example deploy/compose/.env
 # Edit deploy/compose/.env and set POSTGRES_PASSWORD, NIMBORA_APP_DB_PASSWORD,
-# NIMBORA_REGISTRY_PASSWORD, and NIMBORA_SECRET_KEY to random values:
+# NIMBORA_REGISTRY_PASSWORD, NIMBORA_DEPLOY_AGENT_TOKEN, and NIMBORA_SECRET_KEY to random values:
 #   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose -f deploy/compose/docker-compose.yml up -d --build
 ```
@@ -47,6 +49,11 @@ Builds use rootless BuildKit. On Ubuntu 23.10 and later, allow unprivileged user
 Then open <http://localhost:3000> and create an account. To make the instance invitation-only
 afterwards, set `NIMBORA_SIGNUP_ENABLED=false` and restart. The API is at <http://localhost:8000>
 (`/healthz`, `/readyz`, `/api/v1/system/info`, interactive docs at `/api/v1/docs` outside production).
+Deployed apps are served at `http://<environment>.<project>.<org>.apps.localhost:8080`.
+
+The deploy agent mounts the Docker socket, which gives it root-equivalent access to the host.
+It accepts only a few narrow operations from the worker; read the
+[threat model](docs/security/threat-model.md) before running Nimbora on a shared host.
 
 For working on the code without containers, see
 [docs/development/getting-started.md](docs/development/getting-started.md).

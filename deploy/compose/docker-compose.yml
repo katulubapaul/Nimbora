@@ -36,6 +36,12 @@ x-app-env: &app-env
   NIMBORA_REGISTRY_INSECURE: "true" # plain HTTP on the private builder network
   NIMBORA_REGISTRY_USERNAME: nimbora
   NIMBORA_REGISTRY_PASSWORD: ${NIMBORA_REGISTRY_PASSWORD:?set NIMBORA_REGISTRY_PASSWORD}
+  # Deployments: the worker asks the deploy agent to run releases; apps are served by Caddy at
+  # http://<environment>.<project>.<org>.apps.localhost:8080 (*.localhost resolves to 127.0.0.1).
+  NIMBORA_DEPLOY_AGENT_URL: http://172.29.0.10:8700
+  NIMBORA_DEPLOY_AGENT_TOKEN: ${NIMBORA_DEPLOY_AGENT_TOKEN:?set NIMBORA_DEPLOY_AGENT_TOKEN}
+  NIMBORA_APPS_DOMAIN: ${NIMBORA_APPS_DOMAIN:-apps.localhost}
+  NIMBORA_APPS_URL_PORT: ${NIMBORA_APPS_URL_PORT:-8080}
 
 x-hardening: &hardening
   read_only: true
@@ -146,8 +152,9 @@ services:
     volumes:
       - artifacts:/app/var/artifacts
       - build-work:/app/var/build-work
-    # The only Nimbora service on the builder network: it sends build contexts to BuildKit.
-    networks: [nimbora, builder]
+    # The only Nimbora service on the builder network (it sends build contexts to BuildKit) and
+    # the only one that can reach the deploy agent.
+    networks: [nimbora, builder, deploy]
     healthcheck:
       disable: true # the worker serves no HTTP; Temporal shows whether it is polling
     depends_on:
@@ -212,6 +219,77 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
+  agent:
+    # The only Nimbora component with the Docker socket, which is root-equivalent on this host.
+    # It exposes a few narrow, token-authenticated operations (run a pinned image from the
+    # Nimbora registry as a non-root, capability-free container; route it; remove it) and nothing
+    # else. Only the worker can reach it. See docs/security/threat-model.md.
+    build: ../../apps/api
+    command: ["python", "-m", "nimbora.agent"]
+    container_name: nimbora-agent # the agent attaches itself to per-org app networks by name
+    user: "0:0" # to use the Docker socket; all capabilities are dropped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      NIMBORA_ENVIRONMENT: ${NIMBORA_ENVIRONMENT:-development}
+      NIMBORA_SECRET_KEY: ${NIMBORA_SECRET_KEY:?set NIMBORA_SECRET_KEY in deploy/compose/.env}
+      NIMBORA_LOG_FORMAT: ${NIMBORA_LOG_FORMAT:-json}
+      NIMBORA_DEPLOY_AGENT_TOKEN: ${NIMBORA_DEPLOY_AGENT_TOKEN:?set NIMBORA_DEPLOY_AGENT_TOKEN}
+      NIMBORA_REGISTRY: registry:5000
+      NIMBORA_REGISTRY_USERNAME: nimbora
+      NIMBORA_REGISTRY_PASSWORD: ${NIMBORA_REGISTRY_PASSWORD:?set NIMBORA_REGISTRY_PASSWORD}
+      # The Docker daemon pulls through the registry's loopback port on the host.
+      NIMBORA_AGENT_PULL_REGISTRY: 127.0.0.1:5000
+      NIMBORA_AGENT_CADDY_ADMIN_URL: http://172.29.0.2:2019
+      # Listen only on the deploy network, not on the org app networks the agent also joins.
+      NIMBORA_AGENT_LISTEN_HOST: 172.29.0.10
+      NIMBORA_APP_MEMORY_MB: ${NIMBORA_APP_MEMORY_MB:-512}
+      NIMBORA_APP_CPUS: ${NIMBORA_APP_CPUS:-1}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      deploy:
+        ipv4_address: 172.29.0.10
+      proxy-admin:
+        ipv4_address: 172.29.0.3
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://172.29.0.10:8700/healthz', timeout=2).status == 200 else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      caddy:
+        condition: service_started
+    restart: unless-stopped
+
+  caddy:
+    # Serves deployed apps. The agent adds one route per environment through Caddy's admin API,
+    # which listens only on the private proxy-admin network (never on app networks or the host).
+    # --resume keeps routes across restarts (autosaved to the caddy-config volume).
+    image: caddy:2.11-alpine
+    command: ["caddy", "run", "--resume", "--config", "/etc/caddy/caddy.json"]
+    container_name: nimbora-caddy # the agent attaches Caddy to per-org app networks by name
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL] # listens on 8080, so it needs no capabilities
+    volumes:
+      - ./caddy/caddy.json:/etc/caddy/caddy.json:ro
+      - caddy-config:/config
+      - caddy-data:/data
+    ports:
+      - "127.0.0.1:8080:8080" # deployed apps
+    networks:
+      proxy-admin:
+        ipv4_address: 172.29.0.2
+    restart: unless-stopped
+
   web:
     <<: *hardening
     build: ../../apps/web
@@ -232,6 +310,14 @@ networks:
       config:
         - subnet: 172.28.0.0/24
   builder: {}
+  deploy: # worker <-> agent
+    ipam:
+      config:
+        - subnet: 172.29.0.8/29
+  proxy-admin: # agent <-> Caddy admin API; Caddy also publishes the apps port from here
+    ipam:
+      config:
+        - subnet: 172.29.0.0/29
 
 volumes:
   postgres-data:
@@ -242,3 +328,5 @@ volumes:
   buildkit-cache:
   registry-data:
   registry-auth:
+  caddy-config:
+  caddy-data:

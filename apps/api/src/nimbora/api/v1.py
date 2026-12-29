@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from nimbora.api import onboarding, webhooks
 from nimbora.modules.builds import router as builds
+from nimbora.modules.deployments import router as deployments
 from nimbora.modules.detection import router as detection
 from nimbora.modules.identity import router as identity
 from nimbora.modules.orgs import router as orgs
@@ -22,6 +23,7 @@ router.include_router(projects.router)
 router.include_router(sources.router)
 router.include_router(detection.router)
 router.include_router(builds.router)
+router.include_router(deployments.router)
 router.include_router(webhooks.router)
 
 probes_router = system.probes_router

@@ -97,24 +97,38 @@ include_external_packages = true
 name = "Layered architecture: main -> api -> modules -> core"
 type = "layers"
 layers = [
-    "nimbora.main | nimbora.worker",
+    "nimbora.main | nimbora.worker | nimbora.agent",
     "nimbora.api",
     "nimbora.modules",
     "nimbora.core",
 ]
 
 [[tool.importlinter.contracts]]
-name = "Module dependency order: builds -> detection -> sources -> projects -> orgs -> identity -> audit"
+name = "Module dependency order: deployments -> builds -> detection -> sources -> projects -> orgs -> identity -> audit"
 type = "layers"
 containers = ["nimbora.modules"]
-layers = ["builds", "detection", "sources", "projects", "orgs", "identity", "audit"]
+layers = ["deployments", "builds", "detection", "sources", "projects", "orgs", "identity", "audit"]
 
 [[tool.importlinter.contracts]]
 name = "Workflow code imports only the standard library, temporalio, and workflow types"
 type = "forbidden"
-source_modules = ["nimbora.modules.detection.workflows", "nimbora.modules.builds.workflows"]
-forbidden_modules = ["sqlalchemy", "httpx", "redis", "fastapi", "nimbora.core", "nimbora.modules.detection.activities", "nimbora.modules.detection.service", "nimbora.modules.builds.activities", "nimbora.modules.builds.service"]
+source_modules = ["nimbora.modules.detection.workflows", "nimbora.modules.builds.workflows", "nimbora.modules.deployments.workflows"]
+forbidden_modules = ["sqlalchemy", "httpx", "redis", "fastapi", "nimbora.core", "nimbora.modules.detection.activities", "nimbora.modules.detection.service", "nimbora.modules.builds.activities", "nimbora.modules.builds.service", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.service"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "deployments does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.deployments"]
+forbidden_modules = ["nimbora.modules.builds.models", "nimbora.modules.detection.models", "nimbora.modules.sources.models", "nimbora.modules.projects.models", "nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "The deploy agent depends only on core (it must stay small and auditable)"
+type = "forbidden"
+source_modules = ["nimbora.agent"]
+forbidden_modules = ["nimbora.modules", "nimbora.api", "sqlalchemy", "redis", "temporalio"]
+allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
 name = "builds does not touch other modules' ORM models"

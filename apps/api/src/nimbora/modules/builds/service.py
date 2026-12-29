@@ -211,6 +211,22 @@ async def start_push_builds(
     return started
 
 
+async def get_succeeded_build(
+    db: AsyncSession, org_id: uuid.UUID, project_id: uuid.UUID, build_id: uuid.UUID
+) -> Build | None:
+    return (
+        await db.execute(
+            select(Build).where(
+                Build.org_id == org_id,
+                Build.project_id == project_id,
+                Build.id == build_id,
+                Build.status == "succeeded",
+                Build.image_digest.is_not(None),
+            )
+        )
+    ).scalar_one_or_none()
+
+
 async def _get(db: AsyncSession, ctx: OrgContext, project_slug: str, build_id: uuid.UUID) -> Build:
     project = await projects.get_project(db, ctx, project_slug)
     row = (

@@ -80,6 +80,34 @@ class Settings(BaseSettings):
     # Where build contexts are extracted (defaults to the system temp dir).
     build_work_dir: Path | None = None
 
+    # Deployments (local Docker target via the deploy agent).
+    deploy_agent_url: str | None = Field(
+        default=None, pattern=r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+    )
+    deploy_agent_token: SecretStr | None = None
+    apps_domain: str = Field(
+        default="apps.localhost", pattern=r"^[a-z0-9]([a-z0-9.-]{0,200}[a-z0-9])?$"
+    )
+    apps_url_scheme: Literal["http", "https"] = "http"
+    apps_url_port: int | None = Field(default=8080, ge=1, le=65535)
+
+    # Deploy agent (only the agent process uses these).
+    # The agent joins every org's app network (to health-check apps), so it must not listen on
+    # all interfaces: bind it to its address on the private network it shares with the worker.
+    agent_listen_host: str = "127.0.0.1"
+    agent_docker_socket: str = "/var/run/docker.sock"
+    agent_docker_api: str = "v1.43"
+    agent_pull_registry: str | None = Field(default=None, pattern=r"^[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+    agent_caddy_admin_url: str = "http://caddy:2019"
+    agent_caddy_server: str = "apps"
+    agent_container_name: str = "nimbora-agent"
+    agent_caddy_container_name: str = "nimbora-caddy"
+    agent_dial_by: Literal["name", "ip"] = "name"  # "ip" only for tests without Docker DNS
+    agent_health_timeout_seconds: int = Field(default=90, ge=5, le=900)
+    app_memory_mb: int = Field(default=512, ge=64, le=65536)
+    app_cpus: float = Field(default=1.0, gt=0, le=64)
+    app_pids_limit: int = Field(default=512, ge=16, le=65536)
+
     # GitHub App. All of app_id, app_slug, client_id, client_secret, private_key, webhook_secret
     # must be set for GitHub features to be enabled.
     github_app_id: int | None = None
@@ -128,6 +156,9 @@ class Settings(BaseSettings):
         "buildkit_addr",
         "registry_username",
         "registry_password",
+        "deploy_agent_url",
+        "deploy_agent_token",
+        "agent_pull_registry",
         mode="before",
     )
     @classmethod

@@ -63,5 +63,7 @@ EnvironmentRead = Annotated[OrgContext, Depends(require(Permission.ENVIRONMENT_R
 EnvironmentWrite = Annotated[OrgContext, Depends(require(Permission.ENVIRONMENT_WRITE))]
 AuditRead = Annotated[OrgContext, Depends(require(Permission.AUDIT_READ))]
 TokenWrite = Annotated[OrgContext, Depends(require(Permission.TOKEN_WRITE))]
+DeploymentWrite = Annotated[OrgContext, Depends(require(Permission.DEPLOYMENT_WRITE))]
+DeploymentApprove = Annotated[OrgContext, Depends(require(Permission.DEPLOYMENT_APPROVE))]
 IntegrationRead = Annotated[OrgContext, Depends(require(Permission.INTEGRATION_READ))]
 IntegrationWrite = Annotated[OrgContext, Depends(require(Permission.INTEGRATION_WRITE))]

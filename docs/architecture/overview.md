@@ -19,8 +19,9 @@ Status: draft v0.1. Decisions are recorded as ADRs in `docs/adr/`.
                                                  User's cloud accounts (AWS first)
 ```
 
-Nimbora is a **control plane**. User workloads never run inside Nimbora; they run in the user's
-cloud accounts. Nimbora stores metadata, plans, release history, and encrypted secrets.
+Nimbora is a **control plane**. User workloads never run inside Nimbora's own processes; they
+run in the user's cloud accounts or, for the local target (Phase 3c), as separate containers on
+the Docker host next to Nimbora. Nimbora stores metadata, plans, release history, and encrypted secrets.
 
 ## 2. Deployable units
 
@@ -32,6 +33,8 @@ Kept deliberately small (ADR-0001):
 | `api` | FastAPI app: auth, domain modules, webhooks, workflow starts. Stateless. | Replicas |
 | `worker` | Temporal worker process (same Python codebase) running activities. Phase 3+. | Replicas / task queues |
 | `runner` | Ephemeral, sandboxed containers for BuildKit builds and OpenTofu runs. Phase 3+. | Per job |
+| `agent` | Deploy agent for the local Docker target (`python -m nimbora.agent`, same image). The only component with the Docker socket. Reachable only by the worker; imports only `nimbora.core`. Phase 3c. | One per Docker host |
+| `caddy` | Reverse proxy for deployed apps; routes are managed by the agent through Caddy's admin API on a private network. Phase 3c. | One per Docker host |
 | Postgres, Redis, Temporal | Backing services. | Managed or self-hosted |
 
 `api` and `worker` are the **same Python package** with different entry points. That keeps one
@@ -89,6 +92,13 @@ There is no shortcut path. Simple Mode auto-fills choices, but approvals and pol
 6. Workflow applies, waits for health checks, shifts traffic, and marks the release live; on
    failure, it rolls back automatically to the previous live release.
 
+Phase 3c implements steps 4 and 6 for the local Docker target: the `DeployRelease` workflow asks
+the agent to pull the pinned digest, start a new container on the org's network, and wait for
+HTTP; only then does it point the environment's Caddy route at the new container and remove
+older ones. If the new container fails, the route never moves, so the previous release keeps
+serving. Protected environments wait in `pending_approval` until a different admin or owner
+approves.
+
 ### 4.3 AI agents (Phase 6)
 
 ```
@@ -140,7 +150,7 @@ See `docs/security/threat-model.md` and `security-standards.md`.
 
 ## 8. Deployment of Nimbora itself
 
-- **Local / single host**: Docker Compose (`deploy/compose`). Phase 1 includes Postgres, Redis,
-  API, and Web. Temporal and runners are added in Phase 3.
+- **Local / single host**: Docker Compose (`deploy/compose`): Postgres, Valkey, Temporal, API,
+  worker, web, rootless BuildKit and a registry (3b), and the deploy agent and Caddy (3c).
 - **Production self-host**: same containers on a VM, ECS, or Kubernetes (Helm chart in Phase 7).
   Kubernetes is never required.

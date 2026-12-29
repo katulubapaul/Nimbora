@@ -17,14 +17,20 @@ from nimbora.core.logging import configure_logging, get_logger
 from nimbora.core.runtime import Runtime
 from nimbora.modules.builds.activities import BuildActivities
 from nimbora.modules.builds.workflows import BuildImageWorkflow
+from nimbora.modules.deployments.activities import DeploymentActivities
+from nimbora.modules.deployments.workflows import DeployReleaseWorkflow, TeardownWorkflow
 from nimbora.modules.detection.activities import DetectionActivities
 from nimbora.modules.detection.workflows import DetectApplicationWorkflow
 
-WORKFLOWS = [DetectApplicationWorkflow, BuildImageWorkflow]
+WORKFLOWS = [DetectApplicationWorkflow, BuildImageWorkflow, DeployReleaseWorkflow, TeardownWorkflow]
 
 
 def build_worker(client: Client, runtime: Runtime) -> Worker:
-    activities = [*DetectionActivities(runtime).all(), *BuildActivities(runtime).all()]
+    activities = [
+        *DetectionActivities(runtime).all(),
+        *BuildActivities(runtime).all(),
+        *DeploymentActivities(runtime).all(),
+    ]
     return Worker(
         client,
         task_queue=runtime.settings.temporal_task_queue,

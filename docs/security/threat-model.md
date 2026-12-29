@@ -24,6 +24,8 @@ every phase; each phase spec lists the threats it addresses.
 4. Control plane ↔ user cloud accounts (STS-assumed roles).
 5. Control plane ↔ AI model providers (prompts may contain sensitive context; responses untrusted).
 6. Organization ↔ organization (tenant isolation inside one Nimbora instance).
+7. Worker ↔ deploy agent ↔ Docker host (Phase 3c): the agent holds the Docker socket; deployed
+   apps run untrusted user code on the same host as Nimbora.
 
 ## Threats and mitigations
 
@@ -53,10 +55,20 @@ every phase; each phase spec lists the threats it addresses.
 | T-22 | Spoofing | Installation hijacking: forged `installation_id` in the GitHub callback links someone else's repositories | Single-use state bound to user and org; GitHub must confirm via the user's OAuth token that the user can access the installation; one org per installation | 3a ✓ |
 | T-24 | Tampering | Dockerfile injection through spec values (commands, versions) | Generated Dockerfiles use fixed instructions; values only as JSON strings in exec form, validated tags, or integers; control characters rejected | 3b ✓ |
 | T-25 | Info disclosure | Repository secrets (`.env`) baked into images | `.git`, `.env`, `.env.*` always added to `.dockerignore`; verified in CI by inspecting a built image | 3b ✓ |
+| T-26 | Elevation | Compromised worker or API uses the Docker socket to take over the host | Only the deploy agent mounts the socket. It accepts a fixed set of operations, each building the container config itself: images only from the Nimbora registry prefix and pinned by digest, root images refused, all capabilities dropped, `no-new-privileges`, no binds, mounts, published ports, or privileged mode, CPU/memory/PID limits, names and labels derived from IDs. Token auth (constant-time compare); reachable only on a private network shared with the worker; the API is not on it. The agent imports only `nimbora.core` (import-linter). Residual: an attacker holding the token can still start Nimbora-built images and remove Nimbora-managed containers | 3c ✓ |
+| T-27 | Elevation | Deployed app attacks Nimbora or the proxy | Apps run on a per-org Docker network with only Caddy and the agent attached; no route to Postgres, Valkey, Temporal, the API, the worker, BuildKit, or the registry. The agent listens only on its private network address and Caddy's admin API only on a separate network, so neither is reachable from app networks (checked in CI from inside a deployed container) | 3c ✓ |
+| T-28 | Info disclosure | One org's app reaches another org's app | Separate Docker network per org. Residual: an app can request any hostname through Caddy's public port, exactly as an internet client could; apps have internet egress | 3c ✓ (egress controls Phase 7) |
+| T-29 | Elevation | Self-approval or automation approving production deploys | `deployment:approve` is admin/owner only, cannot be granted to API tokens, and the requester cannot approve their own deployment; approvals and rejections are audited | 3c ✓ |
+| T-30 | Tampering | Release swapped after approval | Releases are immutable rows pinned to an image digest; the agent pulls by digest; rollbacks redeploy an existing release | 3c ✓ |
 | T-23 | Elevation / DoS | Hostile archives (zip slip, symlinks, bombs) during analysis | Archives are never extracted or executed; only regular files with clean relative paths are visible; limits on entries, declared size, and per-file reads; upload ≤ 50 MiB, snapshot ≤ 100 MiB | 3a ✓ |
 
 ## Residual risks and assumptions
 
+- The deploy agent is root-equivalent on its host through the Docker socket. Run Nimbora on a
+  host dedicated to it and to the apps it deploys; do not share it with unrelated workloads.
+- Deployed apps share the host kernel with Nimbora (containers, not VMs). A kernel or container
+  runtime escape gives host access. Multi-tenant instances should wait for cloud targets
+  (Phase 4) or stronger isolation.
 - A self-hosting operator with host access can read everything; Nimbora does not defend against
   its own operator. Documented clearly.
 - Users who grant broader IAM permissions than the template accept the larger blast radius.

@@ -39,6 +39,7 @@ jobs:
     env:
       NIMBORA_TEST_DATABASE_URL: postgresql+asyncpg://nimbora:nimbora@localhost:5432/nimbora_test
       NIMBORA_TEST_REDIS_URL: redis://localhost:6379/0
+      NIMBORA_TEST_CADDY: /tmp/caddy/caddy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +48,11 @@ jobs:
         with:
           python-version: "3.13"
           enable-cache: true
+      - name: Install Caddy (deployment tests route through a real Caddy)
+        run: |
+          curl -fsSL -o /tmp/caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz
+          echo "0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75  /tmp/caddy.tgz" | sha512sum -c -
+          mkdir -p /tmp/caddy && tar -xzf /tmp/caddy.tgz -C /tmp/caddy caddy
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -147,6 +153,7 @@ jobs:
           NIMBORA_APP_DB_PASSWORD: ci-only-app
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
+          NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
         run: docker compose -f deploy/compose/docker-compose.yml config --quiet
       - run: docker build -t nimbora-api:ci apps/api
       - run: docker build -t nimbora-web:ci apps/web
@@ -160,6 +167,7 @@ jobs:
           NIMBORA_APP_DB_PASSWORD: ci-only-app
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
+          NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
         run: |
           docker compose -f deploy/compose/docker-compose.yml up -d --build
           for i in $(seq 1 60); do
@@ -209,6 +217,62 @@ jobs:
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8099/ && break; sleep 1; done
           curl -fsS http://127.0.0.1:8099/ | grep -q nimbora-ci-ok
           test "$(docker image inspect -f '{{.Config.User}}' "$REF")" != ""
+          # Deploy through the agent and Caddy, redeploy, roll back, tear down.
+          curl -fsS -X POST $API/environments -H "$AUTH" -H 'content-type: application/json' \
+            -d '{"name":"production","kind":"production"}'
+          ENV=$API/environments/production
+          APP="curl -fsS -H Host:production.web.ci.apps.localhost http://127.0.0.1:8080/"
+          wait_deploy() {
+            for i in $(seq 1 60); do
+              S=$(curl -fsS $ENV/deployments/$1 -H "$AUTH" | jq -r .status); echo "deployment: $S"
+              [ "$S" = succeeded ] && return 0
+              [ "$S" = failed ] && { curl -fsS $ENV/deployments/$1 -H "$AUTH"; return 1; }
+              sleep 2
+            done
+            return 1
+          }
+          DEP=$(curl -fsS -X POST $ENV/deployments -H "$AUTH" -H 'content-type: application/json' \
+            -d "{\"build_id\":\"$BUILD\"}" | jq -r .id)
+          wait_deploy $DEP
+          $APP | grep -q nimbora-ci-ok
+          R1=$(curl -fsS $ENV/status -H "$AUTH" | jq -r .live_release.id)
+          C=$(docker ps -q --filter label=nimbora.managed=true | head -1)
+          test "$(docker inspect -f '{{.Config.User}}' $C)" != ""
+          test "$(docker inspect -f '{{json .HostConfig.CapDrop}}' $C)" = '["ALL"]'
+          test "$(docker inspect -f '{{.HostConfig.Privileged}}' $C)" = false
+          test "$(docker port $C)" = "" # reachable only through Caddy
+          echo '<h1>nimbora-ci-v2</h1>' > /tmp/site/index.html
+          tar -czf /tmp/site.tar.gz -C /tmp site
+          curl -fsS -X POST $API/source/upload -H "$AUTH" -F "file=@/tmp/site.tar.gz"
+          B2=$(curl -fsS -X POST $API/builds -H "$AUTH" | jq -r .id)
+          for i in $(seq 1 90); do
+            S=$(curl -fsS $API/builds/$B2 -H "$AUTH" | jq -r .status); echo "build: $S"
+            [ "$S" = succeeded ] && break; [ "$S" = failed ] && exit 1; sleep 3
+          done
+          DEP=$(curl -fsS -X POST $ENV/deployments -H "$AUTH" -H 'content-type: application/json' \
+            -d "{\"build_id\":\"$B2\"}" | jq -r .id)
+          wait_deploy $DEP
+          $APP | grep -q nimbora-ci-v2
+          DEP=$(curl -fsS -X POST $ENV/deployments -H "$AUTH" -H 'content-type: application/json' \
+            -d "{\"release_id\":\"$R1\"}" | jq -r .id)
+          wait_deploy $DEP
+          $APP | grep -q nimbora-ci-ok
+          # Caddy's admin API is not reachable from the host or from the API.
+          ! curl -fsS -m 3 http://127.0.0.1:2019/config/
+          ! docker compose -f deploy/compose/docker-compose.yml exec -T api python -c "import socket; socket.create_connection(('172.29.0.2', 2019), 3)"
+          ! docker compose -f deploy/compose/docker-compose.yml exec -T api python -c "import socket; socket.create_connection(('172.29.0.10', 8700), 3)"
+          # A deployed app cannot reach the agent or Caddy's admin API from its org network.
+          C=$(docker ps -q --filter label=nimbora.managed=true | head -1)
+          docker exec $C wget -q -T 3 -O /dev/null http://127.0.0.1:8080/ # control: wget works
+          ! docker exec $C wget -q -T 3 -O /dev/null http://nimbora-agent:8700/healthz
+          ! docker exec $C wget -q -T 3 -O /dev/null http://172.29.0.2:2019/config/
+          curl -fsS -X DELETE $ENV -H "$AUTH"
+          for i in $(seq 1 30); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' -H Host:production.web.ci.apps.localhost http://127.0.0.1:8080/)
+            [ "$CODE" = 404 ] && [ -z "$(docker ps -q --filter label=nimbora.managed=true)" ] && break; sleep 2
+          done
+          test "$CODE" = 404
+          test -z "$(docker ps -q --filter label=nimbora.managed=true)"
           # The API must not be able to reach BuildKit (separate network).
           ! docker compose -f deploy/compose/docker-compose.yml exec -T api python -c "import socket; socket.create_connection(('buildkit', 1234), 3)"
       - name: Compose logs on failure
@@ -218,4 +282,5 @@ jobs:
           NIMBORA_APP_DB_PASSWORD: ci-only-app
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
+          NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
         run: docker compose -f deploy/compose/docker-compose.yml logs --no-color

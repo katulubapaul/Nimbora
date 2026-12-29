@@ -10,7 +10,7 @@
 
 ```bash
 make setup                      # uv sync + pnpm install
-cp deploy/compose/.env.example deploy/compose/.env   # set all three passwords/secrets
+cp deploy/compose/.env.example deploy/compose/.env   # set every password and secret
 make services                   # start Postgres + Valkey on 127.0.0.1
 ```
 
@@ -53,7 +53,9 @@ make check
 
 Integration tests run only when both variables are set (CI always sets them). They also start a
 Temporal dev server (downloaded automatically; set `NIMBORA_TEST_TEMPORAL_CLI` to use a local
-`temporal` binary) and a simulated GitHub on 127.0.0.1. The database URL
+`temporal` binary), a simulated GitHub on 127.0.0.1, and for deployments a real Caddy binary
+(`caddy` on `PATH` or `NIMBORA_TEST_CADDY`) with a simulated Docker Engine API. Real Docker is
+exercised by the Compose smoke test in CI. The database URL
 must be a superuser or owner: the suite creates a throwaway database, migrates it, and runs the
 API as a separate `NOSUPERUSER NOBYPASSRLS` role so row-level security is actually tested.
 
@@ -89,6 +91,12 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | unset | Written to a 0600 Docker config for each build; never on the command line. |
 | `BUILD_TIMEOUT_SECONDS` / `BUILD_LOG_MAX_BYTES` / `BUILD_CONTEXT_MAX_BYTES` | 1800 / 5 MiB / 500 MiB | |
 | `BUILDS_PER_ORG_LIMIT` | `2` | Queued plus running builds per organization. |
+| `DEPLOY_AGENT_URL` / `DEPLOY_AGENT_TOKEN` | unset | Worker → agent. Token ≥ 32 random characters, shared with the agent. Unset: deployments answer `503`. |
+| `APPS_DOMAIN` / `APPS_URL_SCHEME` / `APPS_URL_PORT` | `apps.localhost` / `http` / `8080` | Apps are at `<scheme>://<env>.<project>.<org>.<domain>:<port>`. |
+| `AGENT_LISTEN_HOST` | `127.0.0.1` | Agent only. Its address on the worker network (`172.29.0.10` in Compose). |
+| `AGENT_DOCKER_SOCKET` / `AGENT_PULL_REGISTRY` | `/var/run/docker.sock` / unset | Agent only. Pull through `127.0.0.1:5000` when the registry is published on the host. |
+| `AGENT_CADDY_ADMIN_URL` / `AGENT_HEALTH_TIMEOUT_SECONDS` | `http://caddy:2019` / `90` | Agent only. A new release must answer HTTP within the timeout. |
+| `APP_MEMORY_MB` / `APP_CPUS` / `APP_PIDS_LIMIT` | `512` / `1` / `512` | Agent only. Limits for each deployed app container. |
 | `GITHUB_*` | unset | See the GitHub App guide. All six required values must be set. |
 | `SIGNUP_ENABLED` | `true` | When `false`, only the first user or invited people can sign up. |
 | `SESSION_IDLE_DAYS` / `SESSION_ABSOLUTE_DAYS` | `7` / `30` | |

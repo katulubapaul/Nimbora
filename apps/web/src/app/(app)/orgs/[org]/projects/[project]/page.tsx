@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { seg } from "@/lib/api/client";
 import {
+  buildSchema,
   detectionSchema,
   environmentKinds,
   environmentSchema,
@@ -13,6 +14,7 @@ import { requireOrg, requireUser, unwrap } from "@/lib/api/server";
 
 import { BuildsSection } from "./builds-section";
 import { DetectionSection } from "./detection-section";
+import { EnvironmentDeployments } from "./environment-card";
 import { SourceSection } from "./source-section";
 import {
   createEnvironment,
@@ -40,6 +42,9 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
   const confirmed = unwrap(
     await api.get(`${base}/detections`, pageSchema(detectionSchema), { query: { limit: 50 } }),
   );
+  const succeeded = unwrap(
+    await api.get(`${base}/builds`, pageSchema(buildSchema), { query: { limit: 50 } }),
+  ).items.filter((b) => b.status === "succeeded" && b.image_digest !== null);
   const canWriteEnv = org.permissions.includes("environment:write");
   const canDelete = org.permissions.includes("project:delete");
 
@@ -69,20 +74,21 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
           Environments
         </h3>
         <p className="text-sm text-muted-foreground">
-          Deployments to environments arrive in Phase 3. For now you can set up the environments
-          your project will use.
+          Each environment runs one release of a successful build. Deploying to a protected
+          environment waits for another admin to approve it.
         </p>
         {envs.items.length > 0 ? (
           <ul className="divide-y rounded-xl border">
             {envs.items.map((env) => (
-              <li key={env.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{env.name}</span>
-                  <Badge variant="outline">{kindLabels[env.kind]}</Badge>
-                  {env.protected && <Badge variant="secondary">Protected</Badge>}
-                  {advanced && <span className="font-mono text-xs text-muted-foreground">{env.id}</span>}
-                </div>
-                <div className="flex gap-2">
+              <li key={env.id} className="space-y-3 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{env.name}</span>
+                    <Badge variant="outline">{kindLabels[env.kind]}</Badge>
+                    {env.protected && <Badge variant="secondary">Protected</Badge>}
+                    {advanced && <span className="font-mono text-xs text-muted-foreground">{env.id}</span>}
+                  </div>
+                  <div className="flex gap-2">
                   {canWriteEnv && (
                     <ActionForm
                       inline
@@ -97,12 +103,22 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
                     <ActionForm
                       inline
                       variant="destructive"
-                      confirm={`Delete environment ${env.name}?`}
+                      confirm={`Delete environment ${env.name}? Its running app is stopped and removed.`}
                       action={deleteEnvironment.bind(null, org.slug, project.slug, env.name)}
                       submitLabel="Delete"
                     />
                   )}
+                  </div>
                 </div>
+                <EnvironmentDeployments
+                  api={api}
+                  org={org}
+                  projectSlug={project.slug}
+                  env={env}
+                  builds={succeeded}
+                  userId={me.id}
+                  advanced={advanced}
+                />
               </li>
             ))}
           </ul>
@@ -116,7 +132,7 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
           <CardHeader>
             <CardTitle>Add an environment</CardTitle>
             <CardDescription>
-              Protected environments will require approval before deployments (Phase 3–4).
+              Deployments to a protected environment need approval from another admin or owner.
             </CardDescription>
           </CardHeader>
           <CardContent>

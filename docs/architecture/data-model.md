@@ -120,12 +120,21 @@ All tenant tables use the composite FK `(project_id, org_id) → projects(id, or
   `trigger` (`manual`/`push`), `ref`, `commit_sha`, `root_directory`, `spec jsonb` (copy of the confirmed spec),
   `image_ref`, `image_digest`, `workflow_id`, `log_key`, `log_bytes`, `error`, `started_at`, `finished_at`.
 
-## Phase 3c tables (planned)
+## Phase 3c tables (implemented, migration `0004`)
 
-- `releases` (immutable): `org_id`, `environment_id`, `version int`, `build_id`, `image_digest`,
-  `config_version`, `infra_version`, `created_by`. Unique (`environment_id`, `version`).
-- `deployments`: `org_id`, `release_id`, `status`, `strategy`, `workflow_id`, `started_at`,
-  `finished_at`, `rolled_back_from`.
+All three have RLS and the composite project FK where they carry `project_id`.
+
+- `releases` (immutable): `environment_id`, `version int` (unique per environment), `build_id`
+  (nullable, `SET NULL` when builds are pruned), `image_ref`, `image_digest` (pinned), `port`,
+  `commit_sha`, `created_by_user_id`. A rollback reuses an existing release; no row is copied.
+- `deployments`: `environment_id`, `release_id`, `kind` (`deploy`/`rollback`), `status`
+  (`pending_approval`/`queued`/`running`/`succeeded`/`failed`/`rejected`/`canceled`),
+  `workflow_id`, `container`, `error`, `requested_by_user_id`, `decided_by_user_id`,
+  `decided_at`, `started_at`, `finished_at`. Index (`environment_id`, `id`).
+- `environment_runtime` (one row per environment): `live_release_id`, `live_deployment_id`,
+  `container`, `url`. Updated only after the route switch succeeds.
+
+Config and infrastructure versions on releases arrive with secrets (Phase 5) and AWS (Phase 4).
 
 ## Phase 4 tables
 

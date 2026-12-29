@@ -7,6 +7,7 @@ import { seg } from "@/lib/api/client";
 import {
   apiTokenCreatedSchema,
   buildSchema,
+  deploymentSchema,
   detectionSchema,
   environmentSchema,
   installStartSchema,
@@ -19,6 +20,7 @@ import {
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
 import {
+  deployBuild,
   environmentCreate,
   githubSource,
   invitationCreate,
@@ -331,4 +333,67 @@ export async function cancelBuild(
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success("Cancel requested.");
+}
+
+// --- deployments (Phase 3c) ---------------------------------------------------------------------
+
+const envPath = (org: string, project: string, env: string) =>
+  `${orgPath(org)}/projects/${seg(project)}/environments/${seg(env)}`;
+
+function deployedMessage(status: string): string {
+  return status === "pending_approval"
+    ? "Waiting for approval by another admin."
+    : "Deployment started. This page updates automatically.";
+}
+
+export async function deployBuildAction(
+  org: string,
+  project: string,
+  env: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const input = deployBuild.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.post(`${envPath(org, project, env)}/deployments`, deploymentSchema, input.data);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(deployedMessage(result.data.status));
+}
+
+export async function rollbackTo(
+  org: string,
+  project: string,
+  env: string,
+  release: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${envPath(org, project, env)}/deployments`, deploymentSchema, {
+    release_id: release,
+  });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(deployedMessage(result.data.status));
+}
+
+export async function decideDeployment(
+  org: string,
+  project: string,
+  env: string,
+  deployment: string,
+  decision: "approve" | "reject",
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(
+    `${envPath(org, project, env)}/deployments/${seg(deployment)}/${decision}`,
+    deploymentSchema,
+  );
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(decision === "approve" ? "Approved. Deploying now." : "Rejected.");
 }
