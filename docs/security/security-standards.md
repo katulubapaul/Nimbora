@@ -1,0 +1,85 @@
+# Security standards
+
+Target: OWASP ASVS 4.0 Level 2 for the control plane. These are rules for contributors; CI
+enforces what it can.
+
+## 1. Configuration
+
+- All configuration via environment variables with the `NIMBORA_` prefix, validated at startup.
+- In `production`, the API refuses to start unless: `NIMBORA_SECRET_KEY` ≥ 32 chars and not a
+  known default, `NIMBORA_DEBUG=false`, CORS origins are explicit (no `*`), trusted hosts are
+  explicit (no `*`).
+- Secrets in settings are `SecretStr` and never appear in `repr`, logs, or error messages.
+
+## 2. Authentication (Phase 2)
+
+- Passwords: Argon2id (`argon2-cffi` defaults or stronger), min length 12, check against a
+  breached-password list where available offline.
+- Session tokens and API tokens: 256-bit random, stored as SHA-256 hashes, shown once.
+- Cookies: `HttpOnly`, `Secure` (except local dev over http), `SameSite=Lax`, `__Host-` prefix.
+- Rotate session on login and privilege change; idle timeout 7 days, absolute 30 days (configurable).
+
+## 3. Authorization
+
+- Deny by default. Each route declares a permission via a dependency, e.g.
+  `Depends(require("project:write"))`.
+- Tenancy comes from the path and membership, never from client-supplied body fields.
+- Repository methods take `org_id` as a required argument and always filter by it.
+- Postgres RLS enabled on tenant tables (Phase 2), with a session variable set per transaction.
+- Non-members receive `404`. Members lacking permission receive `403`.
+
+## 4. Input and output
+
+- Validate all inputs with Pydantic (API) and zod (web). Bound string lengths and list sizes.
+- Request body size limit (default 1 MiB; larger only on specific upload routes).
+- Parameterized SQL only (SQLAlchemy). No string-built SQL.
+- Never `subprocess` with `shell=True`. Commands are built from fixed argument lists; user values
+  only as separate arguments after validation. (Ruff rule `S` enforces part of this.)
+- Errors: RFC 9457 problem details. Unhandled exceptions return a generic `internal-error` with
+  the request ID; details go to logs only.
+
+## 5. Transport and headers
+
+- TLS terminated at the reverse proxy in self-hosted setups; HSTS enabled in production.
+- API sets: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`,
+  `Permissions-Policy` minimal, `Cache-Control: no-store` on API responses.
+- Web sets a CSP appropriate for Next.js, `frame-ancestors 'none'`, and the same basic headers.
+
+## 6. Secrets management (Phase 5)
+
+- Envelope encryption: AES-256-GCM data keys per org, wrapped by a KEK (AWS KMS or local key file
+  for development). Associated data binds ciphertext to `org_id` + secret ID.
+- Secrets are written to the target cloud's secret store and referenced by ARN in IaC; plaintext
+  never enters OpenTofu state.
+
+## 7. Logging and audit
+
+- Structured JSON logs with request ID. A redaction processor masks keys matching
+  `password|secret|token|authorization|cookie|api_key|private_key|credential` (case-insensitive).
+- Audit events for all state changes and all authorization denials on sensitive operations.
+
+## 8. Execution isolation (Phase 3+)
+
+- Builds and OpenTofu runs execute in ephemeral containers: non-root, read-only root FS where
+  possible, no host Docker socket, CPU/memory/time limits, restricted egress.
+- Runners receive only the inputs and short-lived credentials for one job.
+
+## 9. AI safety (Phase 6)
+
+- Agents use an allowlisted tool registry; each tool has a Pydantic input schema, a required
+  permission, and a side-effect class (`read` | `propose`). There is no `execute` class.
+- Tool calls are authorized as the invoking user and audited with `actor_type = agent`.
+- Model output is untrusted input: validated, never `eval`ed, never interpolated into commands.
+
+## 10. Supply chain
+
+- Lockfiles committed (`uv.lock`, `pnpm-lock.yaml`). CI runs `pip-audit` and `pnpm audit`.
+- Container images: pinned base images, multi-stage builds, run as non-root, no build tools in
+  the final image.
+- Dependabot (or Renovate) for dependency updates.
+
+## 11. Reporting vulnerabilities
+
+See `SECURITY.md`.

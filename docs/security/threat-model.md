@@ -1,0 +1,58 @@
+# Threat model
+
+Status: draft v0.1. Method: STRIDE per component and trust boundary. Revisit at the start of
+every phase; each phase spec lists the threats it addresses.
+
+## Assets
+
+| Asset | Why it matters |
+|---|---|
+| Cloud access (assumed-role credentials) | Full control of the user's infrastructure and data |
+| Application secrets (env secrets, DB passwords) | Compromise of user workloads |
+| Source code access (GitHub App tokens) | IP theft, supply-chain injection |
+| Nimbora KEK / data keys | Decrypts all stored secrets |
+| Session cookies and API tokens | Account takeover |
+| Audit log | Forensics and accountability; tampering hides attacks |
+| Build artifacts and images | Supply-chain integrity |
+| Tenant metadata | Confidentiality between organizations |
+
+## Trust boundaries
+
+1. Internet ↔ Web/API (untrusted clients, webhooks).
+2. API ↔ backing services (Postgres, Redis, Temporal).
+3. Control plane ↔ runners (runners execute untrusted user code and builds).
+4. Control plane ↔ user cloud accounts (STS-assumed roles).
+5. Control plane ↔ AI model providers (prompts may contain sensitive context; responses untrusted).
+6. Organization ↔ organization (tenant isolation inside one Nimbora instance).
+
+## Threats and mitigations
+
+| ID | STRIDE | Threat | Mitigation | Phase |
+|---|---|---|---|---|
+| T-01 | Spoofing | Credential stuffing / brute force on login | Argon2id, rate limits per IP+account, lockout backoff, optional MFA (TOTP/WebAuthn) | 2 |
+| T-02 | Spoofing | Forged GitHub webhooks | HMAC-SHA256 signature verification with constant-time compare; delivery-ID replay protection | 3 |
+| T-03 | Tampering | CSRF on cookie-authenticated mutations | SameSite=Lax cookies + double-submit CSRF token + Origin check | 2 |
+| T-04 | Info disclosure | Cross-tenant data access (IDOR) | Org-scoped repositories, path-based tenancy with membership check, Postgres RLS, 404 for non-members, tests for every endpoint | 2 |
+| T-05 | Elevation | Role escalation (developer grants self admin) | Permission checks on membership changes; only owners manage owners; last-owner invariant | 2 |
+| T-06 | Info disclosure | Secrets in logs, errors, or IaC state | Redacting log processor, `SecretStr`, generic error bodies, secrets passed via cloud secret store refs not plaintext | 1 (logs/errors), 5 |
+| T-07 | Elevation | Malicious repo code escapes build and reaches control plane | Builds in isolated ephemeral runners (rootless BuildKit, no host Docker socket), no DB/KEK access, egress policy, CPU/mem/time limits | 3 |
+| T-08 | Elevation | Over-privileged cloud role | Minimal IAM policy template, external ID (confused-deputy), per-environment permission boundaries, session duration ≤ 1 h | 4 |
+| T-09 | Tampering | Prompt injection via repo content/logs causes agent to take harmful action | Agents cannot execute; write tools only create proposals; proposals go through policy and human approval; tool calls are authorized as invoking user | 6 |
+| T-10 | Info disclosure | Sensitive data sent to model provider | Org-level AI opt-out, secret redaction before prompt assembly, provider choice incl. self-hosted models | 6 |
+| T-11 | Repudiation | Actor denies performing an action | Append-only audit log with actor, request ID, IP; DB role without UPDATE/DELETE on audit table | 2 |
+| T-12 | DoS | Resource exhaustion via large bodies or many builds | Request body size limit, rate limits, per-org concurrency quotas for builds/workflows | 1 (body limit), 2–3 |
+| T-13 | Tampering | Dependency or image supply-chain compromise | Lockfiles, dependency audit in CI, pinned base images, image digests in releases, SBOM + signing (Phase 7) | 1, 3, 7 |
+| T-14 | Info disclosure | Insecure production configuration (debug, wildcard CORS, default keys) | Startup validation refuses to boot insecure prod config | 1 |
+| T-15 | Spoofing | Host header attacks / cache poisoning | Trusted host allowlist | 1 |
+| T-16 | Info disclosure | Clickjacking, MIME sniffing, referrer leaks | Security headers on API and web (CSP, X-Frame-Options/frame-ancestors, nosniff, Referrer-Policy) | 1 |
+| T-17 | Tampering | Request ID header injection into logs | Validate inbound `X-Request-ID` against a strict pattern, otherwise replace | 1 |
+| T-18 | Elevation | SSRF via user-supplied URLs (webhooks, git URLs) | Allowlist schemes, resolve and block private/link-local ranges, egress proxy | 3, 5 |
+| T-19 | Info disclosure | KEK compromise | KEK in KMS where available; data keys per org; rotation procedure | 5 |
+
+## Residual risks and assumptions
+
+- A self-hosting operator with host access can read everything; Nimbora does not defend against
+  its own operator. Documented clearly.
+- Users who grant broader IAM permissions than the template accept the larger blast radius.
+- The model provider sees whatever context is sent after redaction; redaction is best-effort for
+  unknown secret formats.

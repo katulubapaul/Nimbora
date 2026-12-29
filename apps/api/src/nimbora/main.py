@@ -1,0 +1,83 @@
+"""Application factory. Run with ``uvicorn nimbora.main:create_app --factory``."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from starlette.middleware.cors import CORSMiddleware
+
+from nimbora import __version__
+from nimbora.api import v1
+from nimbora.core.config import Settings, get_settings
+from nimbora.core.db import Database
+from nimbora.core.errors import register_exception_handlers
+from nimbora.core.logging import configure_logging, get_logger
+from nimbora.core.middleware import (
+    BodySizeLimitMiddleware,
+    RequestContextMiddleware,
+    SecurityHeadersMiddleware,
+    TrustedHostMiddleware,
+)
+from nimbora.core.redis_client import create_redis
+from nimbora.core.runtime import Runtime
+
+OPENAPI_URL = f"{v1.API_V1_PREFIX}/openapi.json"
+DOCS_URL = f"{v1.API_V1_PREFIX}/docs"
+REDOC_URL = f"{v1.API_V1_PREFIX}/redoc"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings)
+    log = get_logger("nimbora.app")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        runtime = Runtime(
+            settings=settings, db=Database.from_settings(settings), redis=create_redis(settings)
+        )
+        app.state.runtime = runtime
+        log.info("startup", version=__version__, environment=settings.environment)
+        try:
+            yield
+        finally:
+            await runtime.close()
+            log.info("shutdown")
+
+    docs_enabled = settings.openapi_enabled
+    app = FastAPI(
+        title="Nimbora API",
+        version=__version__,
+        debug=settings.debug,
+        lifespan=lifespan,
+        openapi_url=OPENAPI_URL if docs_enabled else None,
+        docs_url=DOCS_URL if docs_enabled else None,
+        redoc_url=REDOC_URL if docs_enabled else None,
+    )
+
+    register_exception_handlers(app)
+    app.include_router(v1.probes_router)
+    app.include_router(v1.router)
+
+    # Starlette wraps in reverse order: the last middleware added is the outermost.
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["authorization", "content-type", "x-request-id", "x-csrf-token"],
+            expose_headers=["x-request-id"],
+            max_age=600,
+        )
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
+    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        SecurityHeadersMiddleware,
+        hsts=settings.is_production,
+        csp_exempt_paths=(DOCS_URL, REDOC_URL) if docs_enabled else (),
+    )
+    return app
