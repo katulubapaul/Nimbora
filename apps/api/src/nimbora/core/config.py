@@ -123,6 +123,14 @@ class Settings(BaseSettings):
     # callback URL on the App. Unset: GitHub sign-in is off.
     public_web_url: str | None = None
 
+    # AWS (Phase 4). Nimbora's own identity: the IAM role or user the worker runs as (from the
+    # standard AWS credential chain). Customer roles trust exactly this principal. Unset: AWS off.
+    aws_principal_arn: str | None = Field(
+        default=None, pattern=r"^arn:aws:iam::[0-9]{12}:(role|user)/[A-Za-z0-9+=,.@_/-]{1,512}$"
+    )
+    aws_sts_region: str = Field(default="us-east-1", pattern=r"^[a-z]{2}(-gov)?-[a-z]+-[0-9]$")
+    aws_sts_endpoint_url: str | None = None  # tests and private endpoints only
+
     signup_enabled: bool = True
     session_idle_days: int = Field(default=7, ge=1, le=90)
     session_absolute_days: int = Field(default=30, ge=1, le=365)
@@ -164,6 +172,8 @@ class Settings(BaseSettings):
         "deploy_agent_token",
         "agent_pull_registry",
         "public_web_url",
+        "aws_principal_arn",
+        "aws_sts_endpoint_url",
         mode="before",
     )
     @classmethod
@@ -229,6 +239,8 @@ class Settings(BaseSettings):
         for name in ("github_api_url", "github_web_url"):
             if not getattr(self, name).startswith("https://"):
                 problems.append(f"NIMBORA_{name.upper()} must use https://")
+        if self.aws_sts_endpoint_url and not self.aws_sts_endpoint_url.startswith("https://"):
+            problems.append("NIMBORA_AWS_STS_ENDPOINT_URL must use https://")
         if self.public_web_url and not self.public_web_url.startswith("https://"):
             problems.append("NIMBORA_PUBLIC_WEB_URL must use https://")
         if problems:
@@ -251,6 +263,10 @@ class Settings(BaseSettings):
                 self.github_webhook_secret,
             )
         )
+
+    @property
+    def aws_enabled(self) -> bool:
+        return self.aws_principal_arn is not None
 
     @property
     def github_signin_enabled(self) -> bool:

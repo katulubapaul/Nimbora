@@ -1,0 +1,13 @@
+# Optional: give the worker Nimbora's own AWS credentials (Phase 4). Only the worker gets them.
+#
+#   docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.aws.yml up -d
+#
+# Prefer short-lived credentials (for example from `aws configure export-credentials` or an
+# instance role on EC2). See docs/integrations/aws.md.
+services:
+  worker:
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set AWS_ACCESS_KEY_ID for the worker}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set AWS_SECRET_ACCESS_KEY for the worker}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      NIMBORA_AWS_PRINCIPAL_ARN: ${NIMBORA_AWS_PRINCIPAL_ARN:?set NIMBORA_AWS_PRINCIPAL_ARN}

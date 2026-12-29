@@ -21,6 +21,7 @@ dependencies = [
     "pyjwt[crypto]>=2.15",
     "python-multipart>=0.0.37",
     "httpx>=0.29",
+    "boto3>=1.45.9",
 ]
 
 [dependency-groups]
@@ -32,6 +33,8 @@ dev = [
     "ruff>=0.17",
     "mypy>=2.5",
     "import-linter>=2.18",
+    "boto3-stubs[sts]>=1.45.8",
+    "cfn-lint>=1.64.0",
 ]
 
 [build-system]
@@ -104,16 +107,16 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Module dependency order: deployments -> builds -> detection -> sources -> projects -> orgs -> identity -> audit"
+name = "Module dependency order: deployments -> providers -> builds -> detection -> sources -> projects -> orgs -> identity -> audit"
 type = "layers"
 containers = ["nimbora.modules"]
-layers = ["deployments", "builds", "detection", "sources", "projects", "orgs", "identity", "audit"]
+layers = ["deployments", "providers", "builds", "detection", "sources", "projects", "orgs", "identity", "audit"]
 
 [[tool.importlinter.contracts]]
 name = "Workflow code imports only the standard library, temporalio, and workflow types"
 type = "forbidden"
-source_modules = ["nimbora.modules.detection.workflows", "nimbora.modules.builds.workflows", "nimbora.modules.deployments.workflows"]
-forbidden_modules = ["sqlalchemy", "httpx", "redis", "fastapi", "nimbora.core", "nimbora.modules.detection.activities", "nimbora.modules.detection.service", "nimbora.modules.builds.activities", "nimbora.modules.builds.service", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.service"]
+source_modules = ["nimbora.modules.detection.workflows", "nimbora.modules.builds.workflows", "nimbora.modules.deployments.workflows", "nimbora.modules.providers.workflows"]
+forbidden_modules = ["sqlalchemy", "httpx", "redis", "fastapi", "nimbora.core", "nimbora.modules.detection.activities", "nimbora.modules.detection.service", "nimbora.modules.builds.activities", "nimbora.modules.builds.service", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.service", "nimbora.modules.providers.activities", "nimbora.modules.providers.service", "boto3", "botocore"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
@@ -122,6 +125,20 @@ type = "forbidden"
 source_modules = ["nimbora.modules.deployments"]
 forbidden_modules = ["nimbora.modules.builds.models", "nimbora.modules.detection.models", "nimbora.modules.sources.models", "nimbora.modules.projects.models", "nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "providers does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.providers"]
+forbidden_modules = ["nimbora.modules.deployments.models", "nimbora.modules.builds.models", "nimbora.modules.detection.models", "nimbora.modules.sources.models", "nimbora.modules.projects.models", "nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Only the worker side calls AWS: the API's routers and services never import boto3"
+type = "forbidden"
+source_modules = ["nimbora.main", "nimbora.api", "nimbora.modules.providers.router", "nimbora.modules.providers.service"]
+forbidden_modules = ["boto3", "botocore", "nimbora.modules.providers.aws.sts", "nimbora.modules.providers.activities"]
+allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
 name = "The deploy agent depends only on core (it must stay small and auditable)"

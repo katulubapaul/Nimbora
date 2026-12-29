@@ -8,6 +8,7 @@ from nimbora.modules.detection import models as detection_models
 from nimbora.modules.identity import models as identity_models
 from nimbora.modules.orgs import models as orgs_models
 from nimbora.modules.projects import models as projects_models
+from nimbora.modules.providers import models as providers_models
 from nimbora.modules.sources import models as sources_models
 
 __all__ = [
@@ -19,5 +20,6 @@ __all__ = [
     "identity_models",
     "orgs_models",
     "projects_models",
+    "providers_models",
     "sources_models",
 ]

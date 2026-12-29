@@ -26,6 +26,8 @@ class Permission(StrEnum):
     AUDIT_READ = "audit:read"
     DEPLOYMENT_WRITE = "deployment:write"
     DEPLOYMENT_APPROVE = "deployment:approve"  # never granted to API tokens: approvals are human
+    CLOUD_READ = "cloud:read"
+    CLOUD_WRITE = "cloud:write"  # never granted to API tokens: connecting accounts is human
     INTEGRATION_READ = "integration:read"
     INTEGRATION_WRITE = "integration:write"
     TOKEN_WRITE = "token:write"  # manage your own API tokens
@@ -39,6 +41,7 @@ _VIEWER = frozenset(
         Permission.PROJECT_READ,
         Permission.ENVIRONMENT_READ,
         Permission.INTEGRATION_READ,
+        Permission.CLOUD_READ,
         Permission.TOKEN_WRITE,
     }
 )
@@ -54,6 +57,7 @@ _ADMIN = _DEVELOPER | {
     Permission.AUDIT_READ,
     Permission.INTEGRATION_WRITE,
     Permission.DEPLOYMENT_APPROVE,
+    Permission.CLOUD_WRITE,
     Permission.TOKEN_ADMIN,
 }
 _OWNER = _ADMIN | {Permission.OWNER_MANAGE}
@@ -73,6 +77,7 @@ TOKEN_SCOPABLE: frozenset[Permission] = frozenset(Permission) - {
     Permission.TOKEN_ADMIN,
     Permission.OWNER_MANAGE,
     Permission.DEPLOYMENT_APPROVE,
+    Permission.CLOUD_WRITE,
 }
 
 

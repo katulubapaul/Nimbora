@@ -9,7 +9,7 @@ are updated. Status is updated in this file.
 | 1 | Foundation and project structure | **Implemented** (`.kiro/specs/phase-1-foundation`) |
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
-| 4 | AWS connection, OpenTofu provisioning, proposals/approvals, app management | Not started |
+| 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **4a implemented** (`.kiro/specs/phase-4-aws`); 4b next |
 | 5 | Monitoring, logs, alerts, domains/HTTPS, security scanning, secrets, cost | Not started |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
@@ -61,6 +61,15 @@ are updated. Status is updated in this file.
   email. Tested against the simulated GitHub, not yet against github.com.
 
 ## Phase 4: AWS
+
+- **4a (done):** AWS connections through an IAM role with a Nimbora-generated external ID,
+  CloudFormation template and trust policy, verification on the worker (including a check that
+  the role refuses requests without the external ID). Tested against a simulated STS, not yet
+  against AWS (see `docs/integrations/aws.md`).
+- **4b (next):** OpenTofu runner, plan → proposal → approval → apply, state in the user's
+  account, VPC networking.
+
+Planned for the whole phase:
 
 - Cloud connections via IAM role + external ID; verification.
 - Provider interfaces + AWS provider: ECS Fargate, App Runner, RDS, ElastiCache, S3, CloudFront,

@@ -21,8 +21,16 @@ from nimbora.modules.deployments.activities import DeploymentActivities
 from nimbora.modules.deployments.workflows import DeployReleaseWorkflow, TeardownWorkflow
 from nimbora.modules.detection.activities import DetectionActivities
 from nimbora.modules.detection.workflows import DetectApplicationWorkflow
+from nimbora.modules.providers.activities import ProviderActivities
+from nimbora.modules.providers.workflows import VerifyConnectionWorkflow
 
-WORKFLOWS = [DetectApplicationWorkflow, BuildImageWorkflow, DeployReleaseWorkflow, TeardownWorkflow]
+WORKFLOWS = [
+    DetectApplicationWorkflow,
+    BuildImageWorkflow,
+    DeployReleaseWorkflow,
+    TeardownWorkflow,
+    VerifyConnectionWorkflow,
+]
 
 
 def build_worker(client: Client, runtime: Runtime) -> Worker:
@@ -30,6 +38,7 @@ def build_worker(client: Client, runtime: Runtime) -> Worker:
         *DetectionActivities(runtime).all(),
         *BuildActivities(runtime).all(),
         *DeploymentActivities(runtime).all(),
+        *ProviderActivities(runtime).all(),
     ]
     return Worker(
         client,
