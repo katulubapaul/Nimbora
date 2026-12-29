@@ -40,6 +40,8 @@ enforces what it can.
   `BYPASSRLS`; the integration suite runs as such a role.
 - The application role has only `SELECT, INSERT` on `audit_events`.
 - Non-members receive `404`. Members lacking permission receive `403`.
+- Approvals are human: `deployment:approve` cannot be granted to API tokens, and nobody can
+  approve their own request.
 
 ## 4. Input and output
 
@@ -80,6 +82,12 @@ enforces what it can.
   build context; nothing from the context runs on Nimbora hosts.
 - Generated images run as non-root users. Generated Dockerfiles never interpolate values
   outside JSON exec-form strings.
+- Only the deploy agent (Phase 3c) holds the Docker socket. It builds every container
+  configuration itself (digest-pinned images from the Nimbora registry, non-root, all
+  capabilities dropped, `no-new-privileges`, no mounts or published ports, resource limits) and
+  accepts nothing else from callers. It listens only on the private worker network. Never give
+  another service the socket, and never add an agent operation that takes raw container options.
+- Deployed apps run on one Docker network per organization, reachable only through Caddy.
 - Planned hardening (Phase 7): restricted build egress, per-organization builders or cache
   isolation, mTLS to BuildKit, microVM isolation, SBOMs and image signing.
 - OpenTofu runs (Phase 4) follow the same model and receive only the short-lived credentials

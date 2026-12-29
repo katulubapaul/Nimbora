@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nimbora.core import events
 from nimbora.core.deps import RequestMeta
 from nimbora.core.errors import ConflictError, NotFoundError
 from nimbora.core.pagination import Page, paginate
@@ -107,6 +108,21 @@ async def delete_project(
     db: AsyncSession, ctx: OrgContext, *, slug: str, meta: RequestMeta
 ) -> None:
     project = await get_project(db, ctx, slug)
+    env_ids = (
+        (
+            await db.execute(
+                select(Environment.id).where(
+                    Environment.org_id == ctx.org_id, Environment.project_id == project.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # Let higher modules (deployments) stop what runs for these environments.
+    await events.emit(
+        "project.deleting", db, events.ResourceDeleting(ctx.org_id, project.id, tuple(env_ids))
+    )
     await db.delete(project)  # environments are removed by ON DELETE CASCADE
     _record(db, ctx, meta, "project.delete", "project", project.id, {"slug": project.slug})
 
@@ -129,6 +145,36 @@ async def _get_environment(
     if env is None:
         raise NotFoundError("Environment not found.")
     return env
+
+
+async def get_environment_row(
+    db: AsyncSession, ctx: OrgContext, project: Project, name: str
+) -> Environment:
+    """The environment ORM row (for higher modules that key data by environment ID)."""
+    return await _get_environment(db, ctx, project, name)
+
+
+async def environment_names(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> tuple[str, str] | None:
+    """(project slug, environment name) for an environment, or None if it was deleted."""
+    row = (
+        await db.execute(
+            select(Project.slug, Environment.name)
+            .join(Project, Project.id == Environment.project_id)
+            .where(Environment.org_id == org_id, Environment.id == environment_id)
+        )
+    ).one_or_none()
+    return (row[0], row[1]) if row else None
+
+
+async def lock_environment(db: AsyncSession, ctx: OrgContext, environment_id: uuid.UUID) -> None:
+    """Serialize operations on one environment (e.g. deployments) for this transaction."""
+    await db.execute(
+        select(Environment.id)
+        .where(Environment.org_id == ctx.org_id, Environment.id == environment_id)
+        .with_for_update()
+    )
 
 
 async def get_environment(
@@ -204,6 +250,9 @@ async def delete_environment(
 ) -> None:
     project = await get_project(db, ctx, project_slug)
     env = await _get_environment(db, ctx, project, name)
+    await events.emit(
+        "environment.deleting", db, events.ResourceDeleting(ctx.org_id, project.id, (env.id,))
+    )
     await db.delete(env)
     _record(
         db, ctx, meta, "environment.delete", "environment", env.id,

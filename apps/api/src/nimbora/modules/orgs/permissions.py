@@ -24,6 +24,8 @@ class Permission(StrEnum):
     ENVIRONMENT_READ = "environment:read"
     ENVIRONMENT_WRITE = "environment:write"
     AUDIT_READ = "audit:read"
+    DEPLOYMENT_WRITE = "deployment:write"
+    DEPLOYMENT_APPROVE = "deployment:approve"  # never granted to API tokens: approvals are human
     INTEGRATION_READ = "integration:read"
     INTEGRATION_WRITE = "integration:write"
     TOKEN_WRITE = "token:write"  # manage your own API tokens
@@ -40,13 +42,18 @@ _VIEWER = frozenset(
         Permission.TOKEN_WRITE,
     }
 )
-_DEVELOPER = _VIEWER | {Permission.PROJECT_WRITE, Permission.ENVIRONMENT_WRITE}
+_DEVELOPER = _VIEWER | {
+    Permission.PROJECT_WRITE,
+    Permission.ENVIRONMENT_WRITE,
+    Permission.DEPLOYMENT_WRITE,
+}
 _ADMIN = _DEVELOPER | {
     Permission.ORG_WRITE,
     Permission.MEMBER_WRITE,
     Permission.PROJECT_DELETE,
     Permission.AUDIT_READ,
     Permission.INTEGRATION_WRITE,
+    Permission.DEPLOYMENT_APPROVE,
     Permission.TOKEN_ADMIN,
 }
 _OWNER = _ADMIN | {Permission.OWNER_MANAGE}
@@ -65,6 +72,7 @@ TOKEN_SCOPABLE: frozenset[Permission] = frozenset(Permission) - {
     Permission.TOKEN_WRITE,
     Permission.TOKEN_ADMIN,
     Permission.OWNER_MANAGE,
+    Permission.DEPLOYMENT_APPROVE,
 }
 
 

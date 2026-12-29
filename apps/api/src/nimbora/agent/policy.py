@@ -1,0 +1,120 @@
+"""What the deploy agent is willing to do. Pure functions, unit-tested."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from nimbora.core.config import Settings
+
+_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+MANAGED = "nimbora.managed"
+
+
+class PolicyError(Exception):
+    """The request is not allowed. Messages are safe to show."""
+
+
+@dataclass(frozen=True)
+class ImageRef:
+    build_repository: str  # as recorded by builds: registry:5000/nimbora/<org>/<project>
+    pull_repository: str  # as the Docker host reaches the registry
+    digest: str
+
+    @property
+    def pull_ref(self) -> str:
+        return f"{self.pull_repository}@{self.digest}"
+
+
+def parse_image(settings: Settings, image: str, org_id: uuid.UUID) -> ImageRef:
+    """Accept only digest-pinned images of this organization from the configured registry."""
+    name, sep, digest = image.partition("@")
+    if not sep or not _DIGEST.fullmatch(digest):
+        raise PolicyError("Images must be pinned by sha256 digest.")
+    head, _, last = name.rpartition("/")
+    repository = f"{head}/{last.split(':', 1)[0]}"  # drop the tag; the digest pins the image
+    expected_prefix = f"{settings.registry}/{settings.registry_prefix}/{org_id}/"
+    if not repository.startswith(expected_prefix):
+        raise PolicyError("Only images built by Nimbora for this organization can be deployed.")
+    rest = repository[len(expected_prefix) :]
+    try:
+        uuid.UUID(rest)
+    except ValueError as exc:
+        raise PolicyError("Unexpected image name.") from exc
+    pull_host = settings.agent_pull_registry or settings.registry
+    pull_repository = pull_host + repository[len(settings.registry) :]
+    return ImageRef(repository, pull_repository, digest)
+
+
+def check_user(user: str) -> None:
+    """Refuse images that run as root (empty user means root)."""
+    name = user.split(":", 1)[0].strip()
+    if name in ("", "0", "root"):
+        raise PolicyError(
+            "The image runs as root. Add a USER instruction with a non-root user to the Dockerfile."
+        )
+
+
+def check_hostname(settings: Settings, hostname: str) -> None:
+    suffix = "." + settings.apps_domain
+    if not hostname.endswith(suffix) or len(hostname) > 253:
+        raise PolicyError("Hostname is outside the apps domain.")
+    labels = hostname[: -len(suffix)].split(".")
+    if not labels or not all(_LABEL.fullmatch(label) for label in labels):
+        raise PolicyError("Invalid hostname.")
+
+
+def org_network(org_id: uuid.UUID) -> str:
+    return f"nimbora-org-{org_id}"
+
+
+def container_name(environment_id: uuid.UUID, deployment_id: uuid.UUID) -> str:
+    return f"nimbora-app-{environment_id}-{deployment_id}"
+
+
+def is_managed_name(name: str) -> bool:
+    return bool(re.fullmatch(r"nimbora-app-[0-9a-f-]{36}-[0-9a-f-]{36}", name))
+
+
+def labels(
+    org_id: uuid.UUID, project_id: uuid.UUID, environment_id: uuid.UUID, deployment_id: uuid.UUID
+) -> dict[str, str]:
+    return {
+        MANAGED: "true",
+        "nimbora.org": str(org_id),
+        "nimbora.project": str(project_id),
+        "nimbora.environment": str(environment_id),
+        "nimbora.deployment": str(deployment_id),
+    }
+
+
+def container_body(
+    settings: Settings, *, image: str, port: int, network: str, container_labels: dict[str, str]
+) -> dict[str, Any]:
+    """The only container configuration the agent ever creates."""
+    return {
+        "Image": image,
+        "Env": [f"PORT={port}"],
+        "ExposedPorts": {f"{port}/tcp": {}},
+        "Labels": container_labels,
+        "HostConfig": {
+            "Privileged": False,
+            "CapDrop": ["ALL"],
+            "SecurityOpt": ["no-new-privileges:true"],
+            "Memory": settings.app_memory_mb * 1024 * 1024,
+            "NanoCpus": int(settings.app_cpus * 1_000_000_000),
+            "PidsLimit": settings.app_pids_limit,
+            "Tmpfs": {"/tmp": "rw,nosuid,nodev,size=64m"},  # noqa: S108 - tmpfs in the app container
+            "RestartPolicy": {"Name": "unless-stopped"},
+            "NetworkMode": network,
+            "LogConfig": {"Type": "json-file", "Config": {"max-size": "10m", "max-file": "3"}},
+            "Binds": [],
+            "Mounts": [],
+            "PortBindings": {},
+            "PublishAllPorts": False,
+        },
+        "NetworkingConfig": {"EndpointsConfig": {network: {}}},
+    }

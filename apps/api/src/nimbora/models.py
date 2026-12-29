@@ -3,6 +3,7 @@
 from nimbora.core.db import Base
 from nimbora.modules.audit import models as audit_models
 from nimbora.modules.builds import models as builds_models
+from nimbora.modules.deployments import models as deployments_models
 from nimbora.modules.detection import models as detection_models
 from nimbora.modules.identity import models as identity_models
 from nimbora.modules.orgs import models as orgs_models
@@ -13,6 +14,7 @@ __all__ = [
     "Base",
     "audit_models",
     "builds_models",
+    "deployments_models",
     "detection_models",
     "identity_models",
     "orgs_models",

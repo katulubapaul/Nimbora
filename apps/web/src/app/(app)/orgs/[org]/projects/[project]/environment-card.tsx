@@ -1,0 +1,293 @@
+import { AutoRefresh } from "@/components/auto-refresh";
+import { ActionForm, SelectField } from "@/components/form";
+import { Badge } from "@/components/ui/badge";
+import type { ApiClient } from "@/lib/api/client";
+import { seg } from "@/lib/api/client";
+import {
+  deploymentSchema,
+  environmentStatusSchema,
+  pageSchema,
+  releaseSchema,
+  type Build,
+  type Deployment,
+  type Environment,
+  type Org,
+} from "@/lib/api/schemas";
+import { unwrap } from "@/lib/api/server";
+
+import { decideDeployment, deployBuildAction, rollbackTo } from "../../actions";
+
+export const deploymentStatusVariant = {
+  pending_approval: "outline",
+  queued: "outline",
+  running: "outline",
+  succeeded: "secondary",
+  failed: "destructive",
+  rejected: "outline",
+  canceled: "outline",
+} as const satisfies Record<
+  Deployment["status"],
+  "outline" | "secondary" | "destructive"
+>;
+
+const statusLabel: Record<Deployment["status"], string> = {
+  pending_approval: "awaiting approval",
+  queued: "queued",
+  running: "deploying",
+  succeeded: "live",
+  failed: "failed",
+  rejected: "rejected",
+  canceled: "canceled",
+};
+
+const shortDigest = (digest: string) =>
+  digest.replace(/^sha256:/, "").slice(0, 12);
+
+/** Live release, deploy form, release history with rollback, and pending approvals. */
+export async function EnvironmentDeployments({
+  api,
+  org,
+  projectSlug,
+  env,
+  builds,
+  userId,
+  advanced,
+}: {
+  api: ApiClient;
+  org: Org;
+  projectSlug: string;
+  env: Environment;
+  builds: Build[];
+  userId: string;
+  advanced: boolean;
+}) {
+  const base = `/api/v1/orgs/${seg(org.slug)}/projects/${seg(projectSlug)}/environments/${seg(env.name)}`;
+  const [status, releases, deployments] = await Promise.all([
+    api.get(`${base}/status`, environmentStatusSchema).then(unwrap),
+    api
+      .get(`${base}/releases`, pageSchema(releaseSchema), {
+        query: { limit: 10 },
+      })
+      .then(unwrap),
+    api
+      .get(`${base}/deployments`, pageSchema(deploymentSchema), {
+        query: { limit: 10 },
+      })
+      .then(unwrap),
+  ]);
+  const canDeploy = org.permissions.includes("deployment:write");
+  const canApprove = org.permissions.includes("deployment:approve");
+  const live = status.live_release;
+  const active = deployments.items.some(
+    (d) => d.status === "queued" || d.status === "running",
+  );
+  const pending = deployments.items.filter(
+    (d) => d.status === "pending_approval",
+  );
+  const last = status.last_deployment;
+
+  return (
+    <div className="space-y-3 text-sm">
+      <AutoRefresh active={active} />
+      {!status.deployments_enabled ? (
+        <p className="text-muted-foreground">
+          {status.reason ?? "Deployments are not configured."}
+        </p>
+      ) : (
+        <>
+          <p>
+            {live ? (
+              <>
+                Live: release v{live.version}
+                {live.commit_sha
+                  ? ` (${live.commit_sha.slice(0, 7)})`
+                  : ""} at{" "}
+                <a
+                  href={status.url}
+                  className="font-medium underline"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {status.url}
+                </a>
+              </>
+            ) : (
+              <span className="text-muted-foreground">
+                Nothing deployed yet.
+              </span>
+            )}
+          </p>
+          {last && last.status === "failed" && (
+            <p className="text-destructive" role="alert">
+              The last deployment (release v{last.release_version}) failed:{" "}
+              {last.error ?? "unknown error"}.
+              {live ? ` Release v${live.version} is still serving.` : ""}
+            </p>
+          )}
+          {advanced && live && (
+            <p className="font-mono text-xs text-muted-foreground">
+              {live.image_ref}@{live.image_digest} · port {live.port}
+            </p>
+          )}
+
+          {canDeploy &&
+            (builds.length > 0 ? (
+              <ActionForm
+                inline
+                action={deployBuildAction.bind(
+                  null,
+                  org.slug,
+                  projectSlug,
+                  env.name,
+                )}
+                submitLabel={env.protected ? "Request deployment" : "Deploy"}
+              >
+                <SelectField
+                  name="build_id"
+                  label="Build"
+                  defaultValue={builds[0]!.id}
+                  options={builds.map((b) => ({
+                    value: b.id,
+                    label: `${new Date(b.created_at).toLocaleString("en")}${
+                      b.commit_sha ? ` · ${b.commit_sha.slice(0, 7)}` : ""
+                    } · ${b.trigger}`,
+                  }))}
+                />
+              </ActionForm>
+            ) : (
+              <p className="text-muted-foreground">
+                Run a successful build to deploy it here.
+              </p>
+            ))}
+        </>
+      )}
+
+      {pending.length > 0 && (
+        <div className="space-y-2">
+          <h5 className="font-medium">Waiting for approval</h5>
+          <ul className="divide-y rounded-lg border">
+            {pending.map((d) => (
+              <li
+                key={d.id}
+                className="flex flex-wrap items-center justify-between gap-2 p-2"
+              >
+                <span>
+                  {d.kind === "rollback" ? "Roll back to" : "Deploy"} release v
+                  {d.release_version} ·{" "}
+                  {new Date(d.created_at).toLocaleString("en")}
+                </span>
+                {canApprove && d.requested_by_user_id !== userId ? (
+                  <span className="flex gap-2">
+                    <ActionForm
+                      inline
+                      action={decideDeployment.bind(
+                        null,
+                        org.slug,
+                        projectSlug,
+                        env.name,
+                        d.id,
+                        "approve",
+                      )}
+                      submitLabel="Approve"
+                    />
+                    <ActionForm
+                      inline
+                      variant="outline"
+                      action={decideDeployment.bind(
+                        null,
+                        org.slug,
+                        projectSlug,
+                        env.name,
+                        d.id,
+                        "reject",
+                      )}
+                      submitLabel="Reject"
+                    />
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">
+                    {d.requested_by_user_id === userId
+                      ? "Another admin must approve your request."
+                      : "An admin must approve this."}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {releases.items.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium">
+            Releases ({releases.items.length})
+          </summary>
+          <ul className="mt-2 divide-y rounded-lg border">
+            {releases.items.map((r) => (
+              <li
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 p-2"
+              >
+                <span className="flex items-center gap-2">
+                  <span>v{r.version}</span>
+                  {live?.id === r.id && <Badge variant="secondary">live</Badge>}
+                  <span className="text-muted-foreground">
+                    {new Date(r.created_at).toLocaleString("en")}
+                    {r.commit_sha ? ` · ${r.commit_sha.slice(0, 7)}` : ""}
+                  </span>
+                  {advanced && (
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {shortDigest(r.image_digest)}
+                    </span>
+                  )}
+                </span>
+                {canDeploy &&
+                  status.deployments_enabled &&
+                  live?.id !== r.id && (
+                    <ActionForm
+                      inline
+                      variant="outline"
+                      confirm={`Roll ${env.name} back to release v${r.version}?`}
+                      action={rollbackTo.bind(
+                        null,
+                        org.slug,
+                        projectSlug,
+                        env.name,
+                        r.id,
+                      )}
+                      submitLabel="Roll back to this"
+                    />
+                  )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {deployments.items.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium">
+            Deployment history
+          </summary>
+          <ul className="mt-2 divide-y rounded-lg border">
+            {deployments.items.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-2 p-2">
+                <Badge variant={deploymentStatusVariant[d.status]}>
+                  {statusLabel[d.status]}
+                </Badge>
+                <span>
+                  {d.kind === "rollback" ? "rollback to" : "deploy"} v
+                  {d.release_version}
+                </span>
+                <span className="text-muted-foreground">
+                  {new Date(d.created_at).toLocaleString("en")}
+                </span>
+                {d.error && <span className="text-destructive">{d.error}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}

@@ -52,7 +52,7 @@ export async function BuildsSection({
         <CardTitle>Builds</CardTitle>
         <CardDescription>
           Container images built from the confirmed settings in an isolated builder. Pushes to the
-          tracked branch build automatically. Deployments arrive in Phase 3c.
+          tracked branch build automatically. Deploy a successful build from an environment below.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

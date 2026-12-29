@@ -20,6 +20,7 @@ from nimbora.core.middleware import (
     TrustedHostMiddleware,
 )
 from nimbora.core.runtime import Runtime
+from nimbora.modules.deployments import service as deployments
 
 OPENAPI_URL = f"{v1.API_V1_PREFIX}/openapi.json"
 DOCS_URL = f"{v1.API_V1_PREFIX}/docs"
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runtime = Runtime.create(settings)
         app.state.runtime = runtime
+        deployments.configure_events(settings, runtime.temporal)
         log.info("startup", version=__version__, environment=settings.environment)
         try:
             yield

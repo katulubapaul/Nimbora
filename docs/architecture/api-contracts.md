@@ -125,12 +125,37 @@ Role → permission mapping: `.kiro/specs/phase-2-identity-tenancy/design.md`.
 
 The GitHub webhook response now includes `builds_started`.
 
-### Phase 3c (planned)
-```
-POST   /api/v1/orgs/{org}/projects/{project}/environments/{env}/deployments  → 202
-POST   /api/v1/orgs/{org}/.../deployments/{id}/rollback                       → 202
-GET    /api/v1/orgs/{org}/.../releases
-```
+## Phase 3c (implemented): releases and deployments
+
+All paths are under `/orgs/{org}/projects/{project}/environments/{env}`.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/status` | `environment:read` | `{environment_id, url, live_release, last_deployment, deployments_enabled, reason}` |
+| GET | `/releases` | `environment:read` | newest first; `version`, `image_ref`, `image_digest`, `port`, `commit_sha` |
+| GET | `/deployments[/{id}]` | `environment:read` | newest first; `kind` (`deploy`/`rollback`), `status`, `error`, requester, decider |
+| POST | `/deployments` | `deployment:write` | body: exactly one of `build_id` (new release from a succeeded build) or `release_id` (roll back to an existing release). `202` with status `queued`, or `pending_approval` on protected environments. `404` unknown build/release; `409` another deployment pending or running; `503` no deploy agent configured |
+| POST | `/deployments/{id}/approve` | `deployment:approve` | `409` unless `pending_approval`; `403` for the requester and for API tokens |
+| POST | `/deployments/{id}/reject` | `deployment:approve` | same rules as approve |
+
+`deployment:write` belongs to developers and up. `deployment:approve` belongs to admins and owners
+and can never be granted to an API token. Deleting an environment or project tears down its
+containers and routes (workflow `TeardownEnvironments`).
+
+### Deploy agent (internal, Phase 3c)
+
+Not part of the public API. Listens on port 8700 on a private network shared only with the
+worker; every request needs `Authorization: Bearer $NIMBORA_DEPLOY_AGENT_TOKEN` (compared in
+constant time).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/healthz` | liveness (no token) |
+| POST | `/v1/deploy` | pull a digest-pinned image from the Nimbora registry, refuse root images, start it on the org network, wait for HTTP |
+| PUT | `/v1/environments/{id}/route` | point the environment's hostname at a container |
+| POST | `/v1/environments/{id}/prune` | remove the environment's containers except the one to keep |
+| DELETE | `/v1/environments/{id}` | remove the route and every container of the environment |
+| DELETE | `/v1/containers/{name}` | remove one Nimbora-managed container (failed deploys) |
 
 ### Phase 4 — cloud connections, infrastructure, proposals
 ```

@@ -8,7 +8,7 @@ are updated. Status is updated in this file.
 |---|---|---|
 | 1 | Foundation and project structure | **Implemented** (`.kiro/specs/phase-1-foundation`) |
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
-| 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases, deploys to a local Docker target, GitHub sign-in | **3a, 3b implemented** (`.kiro/specs/phase-3-source-to-release`); 3c next |
+| 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **3a–3c implemented** (`.kiro/specs/phase-3-source-to-release`); 3d next |
 | 4 | AWS connection, OpenTofu provisioning, proposals/approvals, app management | Not started |
 | 5 | Monitoring, logs, alerts, domains/HTTPS, security scanning, secrets, cost | Not started |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
@@ -48,8 +48,15 @@ are updated. Status is updated in this file.
 - **3b (done):** image builds with rootless BuildKit on an isolated network, generated non-root
   Dockerfiles (Node, Python, Go, static) or the repository's own, authenticated bundled registry,
   capped live logs, cancellation, per-org concurrency limits, automatic builds on push.
-- **3c (next):** immutable releases, deploy and rollback workflows to a local Docker target,
-  approvals for protected environments, GitHub sign-in.
+- **3c (done):** immutable releases (pinned image digests), deploy and rollback workflows to the
+  local Docker host through a separate deploy agent (the only component with the Docker socket),
+  health-checked cutover with the previous release kept on failure, a bundled Caddy proxy serving
+  `http://<env>.<project>.<org>.apps.localhost:8080`, one Docker network per organization,
+  approvals by another admin for protected environments, teardown when environments or projects
+  are deleted. Not yet: app environment variables and secrets (Phase 5), databases for apps
+  (Phase 4), HTTPS and custom domains (Phase 5), zero-downtime for apps that fail health checks
+  slowly, multi-host targets.
+- **3d (next):** GitHub sign-in.
 
 ## Phase 4: AWS
 

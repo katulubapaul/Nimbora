@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { githubSource, specConfirm } from "./validation";
+import { deployBuild, githubSource, specConfirm } from "./validation";
 
 const baseSpec = {
   runtime: "python",
@@ -54,5 +54,16 @@ describe("githubSource", () => {
     { repo, branch: "", root_directory: "../../etc" },
   ])("rejects %j", (input) => {
     expect(githubSource.safeParse(input).success).toBe(false);
+  });
+});
+
+describe("deployBuild", () => {
+  it("accepts a build ID", () => {
+    const id = "0b8a2f4e-3c1d-4e5f-8a9b-0c1d2e3f4a5b";
+    expect(deployBuild.parse({ build_id: id }).build_id).toBe(id);
+  });
+
+  it.each(["", "latest", "../builds/x"])("rejects %j", (build_id) => {
+    expect(deployBuild.safeParse({ build_id }).success).toBe(false);
   });
 });

@@ -1,0 +1,33 @@
+{
+  "admin": {
+    "listen": "172.29.0.2:2019",
+    "origins": [
+      "172.29.0.2:2019"
+    ]
+  },
+  "apps": {
+    "http": {
+      "servers": {
+        "apps": {
+          "listen": [
+            ":8080"
+          ],
+          "automatic_https": {
+            "disable": true
+          },
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404,
+                  "body": "No app is deployed at this address.\n"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

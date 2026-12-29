@@ -109,3 +109,6 @@ export const specConfirm = z.object({
     .transform((v) => v.split(/[\s,]+/).filter(Boolean))
     .pipe(z.array(z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/, "Use UPPER_SNAKE_CASE names.")).max(200)),
 });
+
+// Deploying picks a succeeded build from a select; the value still comes back from the browser.
+export const deployBuild = z.object({ build_id: z.uuid("Choose a build to deploy.") });

@@ -51,6 +51,8 @@ export const permissions = [
   "environment:read",
   "environment:write",
   "audit:read",
+  "deployment:write",
+  "deployment:approve",
   "integration:read",
   "integration:write",
   "token:write",
@@ -276,6 +278,52 @@ export const buildLogSchema = z.object({
 
 export const buildsStatusSchema = z.object({ enabled: z.boolean(), reason: z.string().nullable() });
 
+export const releaseSchema = z.object({
+  id: z.string(),
+  version: z.number().int(),
+  build_id: z.string().nullable(),
+  image_ref: z.string(),
+  image_digest: z.string(),
+  port: z.number().int(),
+  commit_sha: z.string().nullable(),
+  created_at: timestamp,
+});
+
+export const deploymentStatuses = [
+  "pending_approval",
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "rejected",
+  "canceled",
+] as const;
+
+export const deploymentSchema = z.object({
+  id: z.string(),
+  environment_id: z.string(),
+  release_id: z.string(),
+  release_version: z.number().int(),
+  kind: z.enum(["deploy", "rollback"]),
+  status: z.enum(deploymentStatuses),
+  error: z.string().nullable(),
+  requested_by_user_id: z.string().nullable(),
+  decided_by_user_id: z.string().nullable(),
+  decided_at: timestamp.nullable(),
+  started_at: timestamp.nullable(),
+  finished_at: timestamp.nullable(),
+  created_at: timestamp,
+});
+
+export const environmentStatusSchema = z.object({
+  environment_id: z.string(),
+  url: z.string(),
+  live_release: releaseSchema.nullable(),
+  last_deployment: deploymentSchema.nullable(),
+  deployments_enabled: z.boolean(),
+  reason: z.string().nullable().optional(),
+});
+
 export function pageSchema<T extends z.ZodType>(item: T) {
   return z.object({ items: z.array(item), next_cursor: z.string().nullable() });
 }
@@ -303,4 +351,7 @@ export type AppSpec = z.infer<typeof appSpecSchema>;
 export type SpecFields = z.infer<typeof specFieldsSchema>;
 export type Detection = z.infer<typeof detectionSchema>;
 export type Build = z.infer<typeof buildSchema>;
+export type Release = z.infer<typeof releaseSchema>;
+export type Deployment = z.infer<typeof deploymentSchema>;
+export type EnvironmentStatus = z.infer<typeof environmentStatusSchema>;
 export type Page<T> = { items: T[]; next_cursor: string | null };
