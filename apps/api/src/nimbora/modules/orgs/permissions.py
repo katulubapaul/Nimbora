@@ -24,6 +24,8 @@ class Permission(StrEnum):
     ENVIRONMENT_READ = "environment:read"
     ENVIRONMENT_WRITE = "environment:write"
     AUDIT_READ = "audit:read"
+    INTEGRATION_READ = "integration:read"
+    INTEGRATION_WRITE = "integration:write"
     TOKEN_WRITE = "token:write"  # manage your own API tokens
     TOKEN_ADMIN = "token:admin"  # see and revoke everyone's API tokens
 
@@ -34,6 +36,7 @@ _VIEWER = frozenset(
         Permission.MEMBER_READ,
         Permission.PROJECT_READ,
         Permission.ENVIRONMENT_READ,
+        Permission.INTEGRATION_READ,
         Permission.TOKEN_WRITE,
     }
 )
@@ -43,6 +46,7 @@ _ADMIN = _DEVELOPER | {
     Permission.MEMBER_WRITE,
     Permission.PROJECT_DELETE,
     Permission.AUDIT_READ,
+    Permission.INTEGRATION_WRITE,
     Permission.TOKEN_ADMIN,
 }
 _OWNER = _ADMIN | {Permission.OWNER_MANAGE}

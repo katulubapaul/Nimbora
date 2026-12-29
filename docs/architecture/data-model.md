@@ -99,20 +99,29 @@ environment cannot belong to another org's project), `name` unique per project, 
 
 The application DB role has `INSERT, SELECT` only on `audit_events` (no `UPDATE`/`DELETE`).
 
-## Phase 3 tables
+## Phase 3a tables (implemented, migration `0002`)
 
-- `source_repositories`: `org_id`, `project_id`, `provider` (`github`|`upload`), `external_id`,
-  `full_name`, `default_branch`, `installation_id`.
-- `app_detections`: `org_id`, `project_id`, `commit_sha`, `detector_version`, `result jsonb`
-  (framework, runtime, build/start commands, port, services), `confirmed_by`, `confirmed_at`.
+- `github_installations` (no RLS, looked up by webhooks): `org_id`, `installation_id` (unique),
+  `account_login`, `account_type`, `status` (`active`/`suspended`/`deleted`). No tokens stored.
+- `webhook_deliveries` (instance-level): `delivery_id` unique (replay protection), `event`,
+  `action`, `status`, `received_at`, `processed_at`.
+- `project_sources` (RLS): one per project; `kind` (`github`/`upload`), `installation_ref`,
+  `repository_id`, `repository_full_name`, `branch`, `root_directory`, `last_push_sha/at`.
+- `source_snapshots` (RLS, immutable): `kind`, `ref`, `commit_sha`, `artifact_key`, `size_bytes`,
+  `sha256`, `original_filename`.
+- `app_detections` (RLS): `snapshot_id`, `status`, `workflow_id`, `detector_version`, `result jsonb`
+  (AppSpec), `error`, `confirmed_spec jsonb`, `confirmed_by_user_id`, `confirmed_at`.
+
+All tenant tables use the composite FK `(project_id, org_id) → projects(id, org_id)`.
+
+## Phase 3b–3c tables (planned)
+
 - `builds`: `org_id`, `project_id`, `commit_sha`, `status`, `image_ref`, `image_digest`,
   `workflow_id`, `started_at`, `finished_at`, `log_ref`.
 - `releases` (immutable): `org_id`, `environment_id`, `version int`, `build_id`, `image_digest`,
   `config_version`, `infra_version`, `created_by`. Unique (`environment_id`, `version`).
 - `deployments`: `org_id`, `release_id`, `status`, `strategy`, `workflow_id`, `started_at`,
   `finished_at`, `rolled_back_from`.
-- `webhook_deliveries`: `provider`, `delivery_id unique`, `event`, `received_at`, `processed_at`
-  (idempotency and replay protection).
 
 ## Phase 4 tables
 

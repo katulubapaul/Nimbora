@@ -2,8 +2,18 @@
 
 from nimbora.core.db import Base
 from nimbora.modules.audit import models as audit_models
+from nimbora.modules.detection import models as detection_models
 from nimbora.modules.identity import models as identity_models
 from nimbora.modules.orgs import models as orgs_models
 from nimbora.modules.projects import models as projects_models
+from nimbora.modules.sources import models as sources_models
 
-__all__ = ["Base", "audit_models", "identity_models", "orgs_models", "projects_models"]
+__all__ = [
+    "Base",
+    "audit_models",
+    "detection_models",
+    "identity_models",
+    "orgs_models",
+    "projects_models",
+    "sources_models",
+]

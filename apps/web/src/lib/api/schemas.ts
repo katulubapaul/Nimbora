@@ -51,6 +51,8 @@ export const permissions = [
   "environment:read",
   "environment:write",
   "audit:read",
+  "integration:read",
+  "integration:write",
   "token:write",
   "token:admin",
 ] as const;
@@ -158,6 +160,96 @@ export const auditEventSchema = z.object({
   metadata: z.record(z.string(), z.unknown()),
 });
 
+export const githubStatusSchema = z.object({
+  enabled: z.boolean(),
+  app_slug: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+
+export const installationSchema = z.object({
+  id: z.string(),
+  installation_id: z.number(),
+  account_login: z.string(),
+  account_type: z.string(),
+  status: z.enum(["active", "suspended", "deleted"]),
+  created_at: timestamp,
+});
+
+export const installationLinkedSchema = z.object({ org_slug: z.string(), installation: installationSchema });
+export const installStartSchema = z.object({ install_url: z.string().url() });
+
+export const repositorySchema = z.object({
+  id: z.number(),
+  full_name: z.string(),
+  default_branch: z.string(),
+  private: z.boolean(),
+});
+
+export const snapshotSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["github", "upload"]),
+  ref: z.string().nullable(),
+  commit_sha: z.string().nullable(),
+  size_bytes: z.number(),
+  sha256: z.string(),
+  original_filename: z.string().nullable(),
+  created_at: timestamp,
+});
+
+export const sourceSchema = z.object({
+  kind: z.enum(["github", "upload"]),
+  installation: z.string().nullable(),
+  repository_id: z.number().nullable(),
+  repository_full_name: z.string().nullable(),
+  branch: z.string().nullable(),
+  root_directory: z.string(),
+  last_push_sha: z.string().nullable(),
+  last_push_at: timestamp.nullable(),
+  latest_snapshot: snapshotSchema.nullable(),
+  updated_at: timestamp,
+});
+
+export const runtimes = ["docker", "node", "python", "go", "static"] as const;
+export const services = ["postgres", "redis", "mysql", "mongodb"] as const;
+
+export const specFieldsSchema = z.object({
+  runtime: z.enum(runtimes).nullable(),
+  framework: z.string().nullable(),
+  runtime_version: z.string().nullable(),
+  package_manager: z.string().nullable(),
+  install_command: z.string().nullable(),
+  build_command: z.string().nullable(),
+  start_command: z.string().nullable(),
+  output_directory: z.string().nullable(),
+  port: z.number().nullable(),
+  dockerfile: z.string().nullable(),
+  services: z.array(z.enum(services)),
+  env_vars: z.array(z.string()),
+});
+
+export const appSpecSchema = specFieldsSchema.extend({
+  root_directory: z.string(),
+  confidence: z.enum(["high", "medium", "low"]),
+  evidence: z.array(z.object({ file: z.string(), reason: z.string() })),
+  warnings: z.array(z.string()),
+});
+
+export const detectionSchema = z.object({
+  id: z.string(),
+  status: z.enum(["pending", "running", "succeeded", "failed"]),
+  requested_ref: z.string().nullable(),
+  root_directory: z.string(),
+  snapshot: snapshotSchema.nullable(),
+  detector_version: z.string().nullable(),
+  result: appSpecSchema.nullable(),
+  error: z.string().nullable(),
+  confirmed_spec: specFieldsSchema.nullable(),
+  confirmed_at: timestamp.nullable(),
+  confirmed_by_user_id: z.string().nullable(),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+
 export function pageSchema<T extends z.ZodType>(item: T) {
   return z.object({ items: z.array(item), next_cursor: z.string().nullable() });
 }
@@ -176,4 +268,12 @@ export type ApiToken = z.infer<typeof apiTokenSchema>;
 export type Project = z.infer<typeof projectSchema>;
 export type Environment = z.infer<typeof environmentSchema>;
 export type AuditEvent = z.infer<typeof auditEventSchema>;
+export type GitHubStatus = z.infer<typeof githubStatusSchema>;
+export type Installation = z.infer<typeof installationSchema>;
+export type Repository = z.infer<typeof repositorySchema>;
+export type Source = z.infer<typeof sourceSchema>;
+export type Snapshot = z.infer<typeof snapshotSchema>;
+export type AppSpec = z.infer<typeof appSpecSchema>;
+export type SpecFields = z.infer<typeof specFieldsSchema>;
+export type Detection = z.infer<typeof detectionSchema>;
 export type Page<T> = { items: T[]; next_cursor: string | null };

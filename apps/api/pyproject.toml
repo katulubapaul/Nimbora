@@ -17,6 +17,10 @@ dependencies = [
     "structlog>=26.1",
     "argon2-cffi>=25.1",
     "email-validator>=2.2",
+    "temporalio>=1.38",
+    "pyjwt[crypto]>=2.15",
+    "python-multipart>=0.0.37",
+    "httpx>=0.29",
 ]
 
 [dependency-groups]
@@ -47,7 +51,7 @@ select = ["E", "W", "F", "I", "B", "UP", "S", "ASYNC", "SIM", "RUF", "PT", "N", 
 ignore = []
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "E501", "ASYNC240"]  # fixture data is easier to read unwrapped
 "migrations/**" = ["N999", "E501"]
 # Permission names such as "token:write" are not secrets.
 "src/nimbora/modules/orgs/permissions.py" = ["S105"]
@@ -81,22 +85,45 @@ concurrency = ["greenlet", "thread"]
 
 [tool.importlinter]
 root_package = "nimbora"
+# Needed so the workflow contract can forbid third-party packages (sqlalchemy, httpx, ...).
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Layered architecture: main -> api -> modules -> core"
 type = "layers"
 layers = [
-    "nimbora.main",
+    "nimbora.main | nimbora.worker",
     "nimbora.api",
     "nimbora.modules",
     "nimbora.core",
 ]
 
 [[tool.importlinter.contracts]]
-name = "Module dependency order: projects -> orgs -> identity -> audit"
+name = "Module dependency order: detection -> sources -> projects -> orgs -> identity -> audit"
 type = "layers"
 containers = ["nimbora.modules"]
-layers = ["projects", "orgs", "identity", "audit"]
+layers = ["detection", "sources", "projects", "orgs", "identity", "audit"]
+
+[[tool.importlinter.contracts]]
+name = "Workflow code imports only the standard library, temporalio, and workflow types"
+type = "forbidden"
+source_modules = ["nimbora.modules.detection.workflows"]
+forbidden_modules = ["sqlalchemy", "httpx", "redis", "fastapi", "nimbora.core", "nimbora.modules.detection.activities", "nimbora.modules.detection.service"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "detection does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.detection"]
+forbidden_modules = ["nimbora.modules.sources.models", "nimbora.modules.projects.models", "nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "sources does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.sources"]
+forbidden_modules = ["nimbora.modules.projects.models", "nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "projects does not touch other modules' ORM models"

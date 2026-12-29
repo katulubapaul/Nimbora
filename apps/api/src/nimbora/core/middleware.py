@@ -139,14 +139,28 @@ class _BodyTooLargeError(Exception):
 class BodySizeLimitMiddleware:
     """Rejects request bodies larger than ``max_bytes`` with 413, without buffering them."""
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        max_bytes: int,
+        overrides: Iterable[tuple[str, int]] = (),
+    ) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        # (path regex, limit) pairs for routes that legitimately take larger bodies.
+        self.overrides = [(re.compile(pattern), limit) for pattern, limit in overrides]
+
+    def limit_for(self, path: str) -> int:
+        for pattern, limit in self.overrides:
+            if pattern.match(path):
+                return limit
+        return self.max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        max_bytes = self.limit_for(scope.get("path", ""))
 
         content_length = Headers(scope=scope).get("content-length")
         if content_length is not None:
@@ -155,8 +169,8 @@ class BodySizeLimitMiddleware:
             except ValueError:
                 await _send_problem(scope, send, 400, detail="Invalid Content-Length header.")
                 return
-            if declared > self.max_bytes:
-                await _send_problem(scope, send, 413, detail=self._detail())
+            if declared > max_bytes:
+                await _send_problem(scope, send, 413, detail=self._detail(max_bytes))
                 return
 
         received = 0
@@ -168,10 +182,10 @@ class BodySizeLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request" and not rejected:
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     rejected = True
                     if not response_started:
-                        await _send_problem(scope, send, 413, detail=self._detail())
+                        await _send_problem(scope, send, 413, detail=self._detail(max_bytes))
                     # Frameworks may catch this and try to respond; tracking_send drops that.
                     raise _BodyTooLargeError
             return message
@@ -190,8 +204,9 @@ class BodySizeLimitMiddleware:
             if response_started:
                 raise
 
-    def _detail(self) -> str:
-        return f"Request body exceeds the {self.max_bytes}-byte limit."
+    @staticmethod
+    def _detail(max_bytes: int) -> str:
+        return f"Request body exceeds the {max_bytes}-byte limit."
 
 
 _BASE_SECURITY_HEADERS: tuple[tuple[str, str], ...] = (

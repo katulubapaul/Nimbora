@@ -11,7 +11,6 @@ from starlette.middleware.cors import CORSMiddleware
 from nimbora import __version__
 from nimbora.api import v1
 from nimbora.core.config import Settings, get_settings
-from nimbora.core.db import Database
 from nimbora.core.errors import register_exception_handlers
 from nimbora.core.logging import configure_logging, get_logger
 from nimbora.core.middleware import (
@@ -20,7 +19,6 @@ from nimbora.core.middleware import (
     SecurityHeadersMiddleware,
     TrustedHostMiddleware,
 )
-from nimbora.core.redis_client import create_redis
 from nimbora.core.runtime import Runtime
 
 OPENAPI_URL = f"{v1.API_V1_PREFIX}/openapi.json"
@@ -35,9 +33,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        runtime = Runtime(
-            settings=settings, db=Database.from_settings(settings), redis=create_redis(settings)
-        )
+        runtime = Runtime.create(settings)
         app.state.runtime = runtime
         log.info("startup", version=__version__, environment=settings.environment)
         try:
@@ -72,7 +68,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             expose_headers=["x-request-id"],
             max_age=600,
         )
-    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        max_bytes=settings.max_request_body_bytes,
+        overrides=[
+            (rf"^{v1.API_V1_PREFIX}/integrations/github/webhook$", settings.webhook_max_bytes),
+            (
+                rf"^{v1.API_V1_PREFIX}/orgs/[^/]+/projects/[^/]+/source/upload$",
+                settings.upload_max_bytes,
+            ),
+        ],
+    )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(

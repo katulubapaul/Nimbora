@@ -122,6 +122,11 @@ async def resolve_context(
     )
 
 
+async def org_slug_by_id(db: AsyncSession, org_id: uuid.UUID) -> str | None:
+    result = await db.execute(select(Organization.slug).where(Organization.id == org_id))
+    return result.scalar_one_or_none()
+
+
 def org_out_for(ctx: OrgContext, org: Organization) -> OrgOut:
     return _org_out(org, ctx.role, ctx.permissions)
 

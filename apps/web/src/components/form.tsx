@@ -225,10 +225,12 @@ export function CheckboxGroup({
   name,
   legend,
   options,
+  defaultValues = [],
 }: {
   name: string;
   legend: string;
   options: readonly { value: string; label: string }[];
+  defaultValues?: readonly string[];
 }) {
   const error = useFieldError(name);
   return (
@@ -237,7 +239,13 @@ export function CheckboxGroup({
       <div className="grid gap-1 sm:grid-cols-2">
         {options.map((o) => (
           <label key={o.value} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name={name} value={o.value} className="size-4" />
+            <input
+              type="checkbox"
+              name={name}
+              value={o.value}
+              defaultChecked={defaultValues.includes(o.value)}
+              className="size-4"
+            />
             <code className="text-xs">{o.label}</code>
           </label>
         ))}

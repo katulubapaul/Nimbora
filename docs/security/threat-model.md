@@ -30,7 +30,7 @@ every phase; each phase spec lists the threats it addresses.
 | ID | STRIDE | Threat | Mitigation | Phase |
 |---|---|---|---|---|
 | T-01 | Spoofing | Credential stuffing / brute force on login | Argon2id, rate limits per IP and per account (fail closed), uniform failures; MFA (TOTP/WebAuthn) later | 2 ✓ (MFA later) |
-| T-02 | Spoofing | Forged GitHub webhooks | HMAC-SHA256 signature verification with constant-time compare; delivery-ID replay protection | 3 |
+| T-02 | Spoofing | Forged GitHub webhooks | HMAC-SHA256 signature verification with constant-time compare; delivery-ID replay protection | 3a ✓ |
 | T-03 | Tampering | CSRF on cookie-authenticated mutations | API accepts bearer tokens only (no cookies); web mutations are server actions (POST + Origin check) with SameSite=Lax cookies (ADR-0005) | 2 ✓ |
 | T-04 | Info disclosure | Cross-tenant data access (IDOR) | Org-scoped queries, path-based tenancy with membership check, Postgres RLS, 404 for non-members, composite FKs, tests | 2 ✓ |
 | T-05 | Elevation | Role escalation (developer grants self admin) | Permission checks on membership changes; only owners manage owners; invitations capped at inviter's role; token scopes capped at creator's role; last-owner invariant | 2 ✓ |
@@ -50,6 +50,8 @@ every phase; each phase spec lists the threats it addresses.
 | T-19 | Info disclosure | KEK compromise | KEK in KMS where available; data keys per org; rotation procedure | 5 |
 | T-20 | Elevation | Stolen or over-scoped API token | Org-bound tokens, scopes ∩ creator's current role, no token/owner management scopes, expiry ≤ 365 days, revocation, revoked when the member leaves | 2 ✓ |
 | T-21 | Tampering | Open redirect after sign-in (`?next=`) | Only same-site relative paths accepted | 2 ✓ |
+| T-22 | Spoofing | Installation hijacking: forged `installation_id` in the GitHub callback links someone else's repositories | Single-use state bound to user and org; GitHub must confirm via the user's OAuth token that the user can access the installation; one org per installation | 3a ✓ |
+| T-23 | Elevation / DoS | Hostile archives (zip slip, symlinks, bombs) during analysis | Archives are never extracted or executed; only regular files with clean relative paths are visible; limits on entries, declared size, and per-file reads; upload ≤ 50 MiB, snapshot ≤ 100 MiB | 3a ✓ |
 
 ## Residual risks and assumptions
 

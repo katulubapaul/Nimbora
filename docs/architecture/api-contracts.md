@@ -95,12 +95,26 @@ Readiness response:
 Paths are relative to `/api/v1`. Lists return `{items, next_cursor}`.
 Role → permission mapping: `.kiro/specs/phase-2-identity-tenancy/design.md`.
 
-### Phase 3 — sources, detection, builds, deployments
+## Phase 3a (implemented): integrations, sources, detection
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/integrations/github` | `integration:read` | `{enabled, app_slug, reason}` |
+| POST | `/orgs/{org}/integrations/github/install` | `integration:write`, session only | `{install_url}` with a single-use state (10 min) |
+| POST | `/integrations/github/callback` | session only | `{installation_id, code, state}`; `401` expired/used state, `403` state from another user or no GitHub access, `409` linked elsewhere |
+| GET | `/orgs/{org}/integrations/github/installations` | `integration:read` | |
+| DELETE | `/orgs/{org}/integrations/github/installations/{id}` | `integration:write` | unlinks in Nimbora only |
+| GET | `/orgs/{org}/integrations/github/installations/{id}/repositories` | `integration:read` | live from GitHub |
+| POST | `/integrations/github/webhook` | HMAC | `X-Hub-Signature-256`, `X-GitHub-Delivery`; body ≤ 25 MiB; `{status: processed\|duplicate\|ignored}` |
+| GET / DELETE | `/orgs/{org}/projects/{project}/source` | `project:read` / `project:write` | |
+| PUT | `/orgs/{org}/projects/{project}/source/github` | `project:write` | `{installation, repository_id, branch?, root_directory?}` |
+| POST | `/orgs/{org}/projects/{project}/source/upload` | `project:write` | multipart `file` (.tar.gz/.zip ≤ 50 MiB), `root_directory?` → `201` |
+| POST | `/orgs/{org}/projects/{project}/detections` | `project:write` | `202`; `409` no source; `503` workflows unavailable |
+| GET | `/orgs/{org}/projects/{project}/detections[/{id}]` | `project:read` | newest first |
+| PUT | `/orgs/{org}/projects/{project}/detections/{id}/confirmed-spec` | `project:write` | editable `AppSpec` fields; `409` unless succeeded |
+
+### Phase 3b–3c (planned)
 ```
-POST   /api/v1/integrations/github/webhook     (HMAC-verified, no session)
-GET    /api/v1/orgs/{org}/integrations/github/installations
-POST   /api/v1/orgs/{org}/projects/{project}/source        (link repo or upload)
-POST   /api/v1/orgs/{org}/projects/{project}/detections    → 202
 GET    /api/v1/orgs/{org}/projects/{project}/builds[/{id}[/logs]]
 POST   /api/v1/orgs/{org}/projects/{project}/environments/{env}/deployments  → 202
 POST   /api/v1/orgs/{org}/.../deployments/{id}/rollback                       → 202

@@ -21,6 +21,10 @@ WORKDIR /app
 COPY --from=build --chown=nimbora:nimbora /app/.venv /app/.venv
 COPY --chown=nimbora:nimbora alembic.ini ./
 COPY --chown=nimbora:nimbora migrations ./migrations
+# Artifact store (source snapshots). Docker initializes a named volume mounted here with this
+# ownership, so the non-root API and worker can write to it.
+RUN mkdir -p /app/var/artifacts && chown -R nimbora:nimbora /app/var
+ENV NIMBORA_ARTIFACTS_DIR=/app/var/artifacts
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \

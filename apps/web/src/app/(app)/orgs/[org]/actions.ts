@@ -6,20 +6,25 @@ import { redirect } from "next/navigation";
 import { seg } from "@/lib/api/client";
 import {
   apiTokenCreatedSchema,
+  detectionSchema,
   environmentSchema,
+  installStartSchema,
   invitationCreatedSchema,
   memberSchema,
   orgSchema,
   projectSchema,
+  sourceSchema,
 } from "@/lib/api/schemas";
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
 import {
   environmentCreate,
+  githubSource,
   invitationCreate,
   orgUpdate,
   projectCreate,
   roleChange,
+  specConfirm,
   tokenCreate,
 } from "@/lib/validation";
 
@@ -207,4 +212,99 @@ export async function revokeToken(
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success("Revoked.");
+}
+
+// --- integrations, sources, detection (Phase 3a) ---------------------------------------------
+
+export async function connectGitHub(org: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${orgPath(org)}/integrations/github/install`, installStartSchema);
+  if (!result.ok) return fromApiError(result.error);
+  redirect(result.data.install_url);
+}
+
+export async function unlinkInstallation(
+  org: string,
+  installation: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.delete(`${orgPath(org)}/integrations/github/installations/${seg(installation)}`);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Unlinked.");
+}
+
+export async function setGitHubSource(
+  org: string,
+  project: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const input = githubSource.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const [installation, repositoryId] = input.data.repo.split(":");
+  const api = await sessionApi();
+  const result = await api.request("PUT", `${orgPath(org)}/projects/${seg(project)}/source/github`, sourceSchema, {
+    body: {
+      installation,
+      repository_id: Number(repositoryId),
+      branch: input.data.branch || null,
+      root_directory: input.data.root_directory,
+    },
+  });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Connected ${result.data.repository_full_name} (${result.data.branch}).`);
+}
+
+export async function removeSource(
+  org: string,
+  project: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.delete(`${orgPath(org)}/projects/${seg(project)}/source`);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Source removed.");
+}
+
+export async function requestDetection(
+  org: string,
+  project: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${orgPath(org)}/projects/${seg(project)}/detections`, detectionSchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Analysis started.");
+}
+
+export async function confirmSpec(
+  org: string,
+  project: string,
+  detection: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const input = specConfirm.safeParse({
+    ...formFields(fd),
+    services: fd.getAll("services").filter((s) => typeof s === "string"),
+  });
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.request(
+    "PUT",
+    `${orgPath(org)}/projects/${seg(project)}/detections/${seg(detection)}/confirmed-spec`,
+    detectionSchema,
+    { body: input.data },
+  );
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Confirmed. Builds will use this configuration (Phase 3b).");
 }
