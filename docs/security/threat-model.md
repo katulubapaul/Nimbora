@@ -60,6 +60,9 @@ every phase; each phase spec lists the threats it addresses.
 | T-28 | Info disclosure | One org's app reaches another org's app | Separate Docker network per org. Residual: an app can request any hostname through Caddy's public port, exactly as an internet client could; apps have internet egress | 3c ✓ (egress controls Phase 7) |
 | T-29 | Elevation | Self-approval or automation approving production deploys | `deployment:approve` is admin/owner only, cannot be granted to API tokens, and the requester cannot approve their own deployment; approvals and rejections are audited | 3c ✓ |
 | T-30 | Tampering | Release swapped after approval | Releases are immutable rows pinned to an image digest; the agent pulls by digest; rollbacks redeploy an existing release | 3c ✓ |
+| T-31 | Spoofing | Account takeover by linking a GitHub account to an existing user with the same email | Never linked automatically; linking needs a signed-in session and a link state issued to that same user. Identities match on GitHub's numeric ID, not login or email | 3d ✓ |
+| T-32 | Spoofing | Login CSRF: victim is signed into the attacker's account through a crafted callback URL | `state` bound to the starting browser by an HttpOnly SameSite=Lax cookie and checked before the API is called; API state is single use, purpose-bound, and expires in 10 minutes; PKCE S256 with the verifier kept server-side; starting a flow is a POST | 3d ✓ |
+| T-33 | Info disclosure | GitHub user tokens leaked or reused | Used once to read the user and emails, never stored or logged | 3d ✓ |
 | T-23 | Elevation / DoS | Hostile archives (zip slip, symlinks, bombs) during analysis | Archives are never extracted or executed; only regular files with clean relative paths are visible; limits on entries, declared size, and per-file reads; upload ≤ 50 MiB, snapshot ≤ 100 MiB | 3a ✓ |
 
 ## Residual risks and assumptions

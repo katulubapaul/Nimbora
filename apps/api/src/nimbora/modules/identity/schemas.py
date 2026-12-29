@@ -104,3 +104,43 @@ class ApiTokenOut(BaseModel):
 class ApiTokenCreated(BaseModel):
     token: str = Field(description="Bearer token. Returned only once.")
     api_token: ApiTokenOut
+
+
+class IdentityOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    provider: Literal["github"]
+    login: str
+    created_at: datetime
+    last_login_at: datetime | None
+
+
+class IdentitiesOut(BaseModel):
+    has_password: bool
+    identities: list[IdentityOut]
+
+
+class GitHubStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invitation_token: Annotated[str, StringConstraints(max_length=100)] | None = None
+
+
+class GitHubStartOut(BaseModel):
+    authorize_url: str
+    state: str
+
+
+class GitHubCallbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    state: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+
+
+class GitHubSessionOut(SessionOut):
+    created: bool = Field(description="True when this sign-in created the account.")
+
+
+class ProvidersOut(BaseModel):
+    github: bool

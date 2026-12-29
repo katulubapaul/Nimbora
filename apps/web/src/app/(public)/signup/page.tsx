@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { signup } from "@/app/auth/actions";
 import { ActionForm, Field } from "@/components/form";
+import { GitHubSignIn } from "@/components/github-signin";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: "Create account" };
@@ -23,6 +24,7 @@ export default async function SignupPage({ searchParams }: PageProps<"/signup">)
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <GitHubSignIn invitation={invitation || undefined} />
         <ActionForm action={signup} submitLabel="Create account">
           {invitation && <input type="hidden" name="invitation_token" value={invitation} />}
           <Field name="display_name" label="Name" autoComplete="name" required />

@@ -98,6 +98,7 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `AGENT_CADDY_ADMIN_URL` / `AGENT_HEALTH_TIMEOUT_SECONDS` | `http://caddy:2019` / `90` | Agent only. A new release must answer HTTP within the timeout. |
 | `APP_MEMORY_MB` / `APP_CPUS` / `APP_PIDS_LIMIT` | `512` / `1` / `512` | Agent only. Limits for each deployed app container. |
 | `GITHUB_*` | unset | See the GitHub App guide. All six required values must be set. |
+| `PUBLIC_WEB_URL` | unset (`http://localhost:3000` in Compose) | Web app URL for GitHub sign-in redirects; `https://` in production. Unset: GitHub sign-in is off. |
 | `SIGNUP_ENABLED` | `true` | When `false`, only the first user or invited people can sign up. |
 | `SESSION_IDLE_DAYS` / `SESSION_ABSOLUTE_DAYS` | `7` / `30` | |
 | `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Exact names or `*.example.com`. `*` is rejected in production. |

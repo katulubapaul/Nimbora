@@ -36,7 +36,7 @@ APP_PASSWORD = "nimbora_it_app"  # test-only role in a throwaway database
 TABLES = (
     "environment_runtime, deployments, releases, builds, app_detections, source_snapshots, project_sources, webhook_deliveries, github_installations, "
     "audit_events, environments, projects, api_tokens, invitations, memberships, "
-    "organizations, sessions, users"
+    "organizations, sessions, user_identities, users"
 )
 TEMPORAL_CLI = os.environ.get("NIMBORA_TEST_TEMPORAL_CLI")  # optional pre-downloaded dev server
 DEFAULT_PASSWORD = "correct horse battery staple"

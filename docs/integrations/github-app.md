@@ -1,7 +1,8 @@
 # Connecting GitHub (GitHub App)
 
 Each Nimbora instance uses its own GitHub App, created by the instance operator. Nimbora never
-asks users for personal access tokens.
+asks users for personal access tokens. The same App connects repositories and, from Phase 3d,
+lets people sign in with GitHub.
 
 > **Verification status:** Nimbora's GitHub code is tested against a simulated GitHub API that
 > checks JWT signatures, tokens, and request shapes. It has **not yet been verified against
@@ -17,13 +18,14 @@ organization if the App should belong to it).
 |---|---|
 | GitHub App name | e.g. `nimbora-acme` (the slug becomes `NIMBORA_GITHUB_APP_SLUG`) |
 | Homepage URL | Your Nimbora URL |
-| Callback URL | `https://<nimbora-web>/integrations/github/callback` |
+| Callback URLs | `https://<nimbora-web>/integrations/github/callback` **first**, then `https://<nimbora-web>/auth/github/callback` (sign-in) |
 | Request user authorization (OAuth) during installation | **On** (required: Nimbora verifies who installed the App) |
 | Setup URL | `https://<nimbora-web>/integrations/github/callback` |
 | Redirect on update | On |
 | Webhook URL | `https://<nimbora-api>/api/v1/integrations/github/webhook` |
 | Webhook secret | A random value (`python3 -c "import secrets; print(secrets.token_urlsafe(32))"`) |
 | Repository permissions | **Contents: Read-only**, **Metadata: Read-only**. Nothing else. |
+| Account permissions | **Email addresses: Read-only** (sign-in reads the verified primary email). Nothing else. |
 | Subscribe to events | **Push** (installation events are sent automatically) |
 | Where can this App be installed? | "Only on this account" unless you host Nimbora for others |
 
@@ -42,6 +44,9 @@ NIMBORA_GITHUB_WEBHOOK_SECRET=...
 # One line, with literal \n between PEM lines:
 NIMBORA_GITHUB_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----\n"
 ```
+
+For sign-in, also set `NIMBORA_PUBLIC_WEB_URL` to the web app's URL (Compose defaults to
+`http://localhost:3000`). Sign-in stays off without it.
 
 GitHub Enterprise Server: also set `NIMBORA_GITHUB_API_URL=https://<host>/api/v3` and
 `NIMBORA_GITHUB_WEB_URL=https://<host>`. Production refuses non-HTTPS GitHub URLs.
@@ -64,6 +69,10 @@ branch, and choose **Analyze source**.
 - **Repository access:** Nimbora reads repository metadata and downloads commit tarballs. It
   never writes to repositories.
 - **Webhooks:** each delivery is verified with HMAC-SHA256 and deduplicated by delivery ID.
+- **Sign-in:** the OAuth web flow with a single-use state bound to the browser by a cookie and
+  PKCE (S256). Nimbora reads the GitHub user and emails once, then discards the token. Accounts
+  are matched by GitHub's numeric user ID. An existing Nimbora account with the same email is
+  never linked automatically; its owner links GitHub from Settings.
 
 ## Manual verification checklist (real GitHub)
 
@@ -75,3 +84,8 @@ branch, and choose **Analyze source**.
 5. A push to the tracked branch updates "Last push" on the project (webhook delivered and verified).
 6. Suspending the App on GitHub marks the installation **suspended** in Nimbora.
 7. Uninstalling the App marks it **deleted**.
+8. **Continue with GitHub** on the sign-in page returns to Nimbora signed in (a new account gets
+   your verified primary email).
+9. With a password account using the same email, **Continue with GitHub** is refused with a
+   message; **Settings → Link GitHub** then links it, and GitHub sign-in works.
+10. Opening a copied `/auth/github/callback?...` URL in another browser is refused.

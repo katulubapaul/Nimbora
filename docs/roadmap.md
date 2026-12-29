@@ -8,7 +8,7 @@ are updated. Status is updated in this file.
 |---|---|---|
 | 1 | Foundation and project structure | **Implemented** (`.kiro/specs/phase-1-foundation`) |
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
-| 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **3a–3c implemented** (`.kiro/specs/phase-3-source-to-release`); 3d next |
+| 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
 | 4 | AWS connection, OpenTofu provisioning, proposals/approvals, app management | Not started |
 | 5 | Monitoring, logs, alerts, domains/HTTPS, security scanning, secrets, cost | Not started |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
@@ -35,7 +35,7 @@ are updated. Status is updated in this file.
 - Auth rate limiting (fail closed). Web as backend-for-frontend (ADR-0005).
 - Web: sign-up/in/out, organizations, projects, environments, members, invitations, API tokens,
   audit log, settings, Simple/Advanced mode.
-- Deferred: GitHub sign-in (Phase 3), MFA, email verification and delivery, org deletion,
+- Deferred: GitHub sign-in (done in 3d), MFA, email verification and delivery, org deletion,
   instance admin role.
 
 ## Phase 3: Source to running release
@@ -56,7 +56,9 @@ are updated. Status is updated in this file.
   are deleted. Not yet: app environment variables and secrets (Phase 5), databases for apps
   (Phase 4), HTTPS and custom domains (Phase 5), zero-downtime for apps that fail health checks
   slowly, multi-host targets.
-- **3d (next):** GitHub sign-in.
+- **3d (done):** sign in and sign up with GitHub through the instance's GitHub App (PKCE,
+  browser-bound state), explicit linking and unlinking in Settings, no automatic linking by
+  email. Tested against the simulated GitHub, not yet against github.com.
 
 ## Phase 4: AWS
 

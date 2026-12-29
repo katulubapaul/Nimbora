@@ -30,6 +30,8 @@ x-app-env: &app-env
   NIMBORA_GITHUB_CLIENT_SECRET: ${NIMBORA_GITHUB_CLIENT_SECRET:-}
   NIMBORA_GITHUB_PRIVATE_KEY: ${NIMBORA_GITHUB_PRIVATE_KEY:-}
   NIMBORA_GITHUB_WEBHOOK_SECRET: ${NIMBORA_GITHUB_WEBHOOK_SECRET:-}
+  # Where browsers reach the web app. Enables "Sign in with GitHub" when the App is configured.
+  NIMBORA_PUBLIC_WEB_URL: ${NIMBORA_PUBLIC_WEB_URL:-http://localhost:3000}
   # Builds: rootless BuildKit and the bundled registry on the isolated "builder" network.
   NIMBORA_BUILDKIT_ADDR: tcp://buildkit:1234
   NIMBORA_REGISTRY: registry:5000

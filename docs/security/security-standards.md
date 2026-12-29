@@ -29,6 +29,10 @@ enforces what it can.
 - Known trade-off: sign-up returns `409` for an existing email, which reveals that the account
   exists. Rate limits bound enumeration; email verification (planned) will remove it.
 
+- Sign in with GitHub (Phase 3d): OAuth web flow through the instance's GitHub App with a
+  browser-bound single-use state and PKCE S256. Only GitHub's verified primary email is used
+  for new accounts, and an existing account is never linked automatically.
+
 ## 3. Authorization
 
 - Deny by default. Each route declares a permission via a dependency, e.g.
