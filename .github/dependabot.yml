@@ -18,3 +18,8 @@ updates:
   - package-ecosystem: docker
     directories: [/apps/api, /apps/web]
     schedule: { interval: weekly }
+    ignore:
+      # The API runtime image must use the same Python minor version as the uv build image
+      # (the virtualenv is copied between stages). Change both together, by hand, in one PR.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
