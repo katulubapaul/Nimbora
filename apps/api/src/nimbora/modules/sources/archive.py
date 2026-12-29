@@ -37,6 +37,10 @@ def _clean(name: str) -> str | None:
 class _Reader(Protocol):
     def read(self, path: str, max_bytes: int) -> bytes | None: ...
 
+    def open(self, path: str) -> IO[bytes] | None: ...
+
+    def executable(self, path: str) -> bool: ...
+
 
 @dataclass
 class SourceTree:
@@ -66,6 +70,34 @@ class SourceTree:
         data = self.read(path, max_bytes)
         return None if data is None else data.decode("utf-8", errors="replace")
 
+    def copy_to(self, dest: Path, *, max_total_bytes: int) -> int:
+        """Write the regular files to ``dest`` (which must be empty). Returns bytes written.
+
+        Only data is written: no symlinks, devices, or setuid bits. Paths were cleaned when the
+        archive was opened, and each target is checked to stay inside ``dest``.
+        """
+        root = dest.resolve()
+        total = 0
+        for path in self.paths:
+            target = (root / path).resolve()
+            if not target.is_relative_to(root):  # pragma: no cover - paths are pre-cleaned
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            src = self._reader.open(self._prefix + path)
+            if src is None:
+                continue
+            with src, target.open("xb") as out:
+                while chunk := src.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > max_total_bytes:
+                        raise ArchiveError(
+                            f"The source is larger than the {max_total_bytes // (1024 * 1024)} "
+                            "MiB build context limit."
+                        )
+                    out.write(chunk)
+            target.chmod(0o755 if self._reader.executable(self._prefix + path) else 0o644)
+        return total
+
     def subtree(self, directory: str) -> SourceTree:
         clean = _clean(directory.strip("/"))
         if not directory.strip("/"):
@@ -91,6 +123,14 @@ class _TarReader:
         f = self._tar.extractfile(member)
         return None if f is None else f.read(max_bytes + 1)[:max_bytes]
 
+    def open(self, path: str) -> IO[bytes] | None:
+        member = self._members.get(path)
+        return None if member is None else self._tar.extractfile(member)
+
+    def executable(self, path: str) -> bool:
+        member = self._members.get(path)
+        return bool(member is not None and member.mode & 0o111)
+
 
 class _ZipReader:
     def __init__(self, zf: zipfile.ZipFile, members: dict[str, zipfile.ZipInfo]) -> None:
@@ -103,6 +143,14 @@ class _ZipReader:
             return None
         with self._zf.open(info) as f:
             return f.read(max_bytes + 1)[:max_bytes]
+
+    def open(self, path: str) -> IO[bytes] | None:
+        info = self._members.get(path)
+        return None if info is None else self._zf.open(info)
+
+    def executable(self, path: str) -> bool:
+        info = self._members.get(path)
+        return bool(info is not None and (info.external_attr >> 16) & 0o111)
 
 
 def _strip_common_root(names: list[str]) -> str:

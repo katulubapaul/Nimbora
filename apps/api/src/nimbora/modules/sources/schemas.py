@@ -92,3 +92,4 @@ class SourceOut(BaseModel):
 
 class WebhookResult(BaseModel):
     status: Literal["processed", "duplicate", "ignored"]
+    builds_started: int = 0

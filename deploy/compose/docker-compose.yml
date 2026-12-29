@@ -4,7 +4,7 @@
 #   docker compose -f deploy/compose/docker-compose.yml up --build
 #
 # Host ports bind to 127.0.0.1 only. Put a TLS-terminating reverse proxy in front for any
-# non-local use. Build runners are added in Phase 3b.
+# non-local use.
 
 name: nimbora
 
@@ -30,6 +30,12 @@ x-app-env: &app-env
   NIMBORA_GITHUB_CLIENT_SECRET: ${NIMBORA_GITHUB_CLIENT_SECRET:-}
   NIMBORA_GITHUB_PRIVATE_KEY: ${NIMBORA_GITHUB_PRIVATE_KEY:-}
   NIMBORA_GITHUB_WEBHOOK_SECRET: ${NIMBORA_GITHUB_WEBHOOK_SECRET:-}
+  # Builds: rootless BuildKit and the bundled registry on the isolated "builder" network.
+  NIMBORA_BUILDKIT_ADDR: tcp://buildkit:1234
+  NIMBORA_REGISTRY: registry:5000
+  NIMBORA_REGISTRY_INSECURE: "true" # plain HTTP on the private builder network
+  NIMBORA_REGISTRY_USERNAME: nimbora
+  NIMBORA_REGISTRY_PASSWORD: ${NIMBORA_REGISTRY_PASSWORD:?set NIMBORA_REGISTRY_PASSWORD}
 
 x-hardening: &hardening
   read_only: true
@@ -139,6 +145,9 @@ services:
     environment: *app-env
     volumes:
       - artifacts:/app/var/artifacts
+      - build-work:/app/var/build-work
+    # The only Nimbora service on the builder network: it sends build contexts to BuildKit.
+    networks: [nimbora, builder]
     healthcheck:
       disable: true # the worker serves no HTTP; Temporal shows whether it is polling
     depends_on:
@@ -146,6 +155,62 @@ services:
         condition: service_completed_successfully
       temporal:
         condition: service_healthy
+      buildkit:
+        condition: service_healthy
+
+  buildkit:
+    # Rootless BuildKit: build steps run as an unprivileged user in nested namespaces. The
+    # security options are the ones BuildKit's rootless documentation requires. This container
+    # can reach the internet (for base images and packages) and the registry, but not Postgres,
+    # Valkey, Temporal, the API, or the worker.
+    image: moby/buildkit:v0.35.2-rootless
+    command: ["--addr", "tcp://0.0.0.0:1234", "--oci-worker-gc", "--oci-worker-gc-keepstorage", "20000"]
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    volumes:
+      - buildkit-cache:/home/user/.local/share/buildkit
+    networks: [builder]
+    cpus: ${NIMBORA_BUILD_CPUS:-2}
+    mem_limit: ${NIMBORA_BUILD_MEMORY:-4g}
+    pids_limit: 4096
+    healthcheck:
+      test: ["CMD", "buildctl", "--addr", "tcp://127.0.0.1:1234", "debug", "workers"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  registry-auth:
+    # Writes the registry's bcrypt htpasswd file from NIMBORA_REGISTRY_PASSWORD (read from stdin).
+    image: httpd:2.4-alpine
+    environment:
+      REGISTRY_PASSWORD: ${NIMBORA_REGISTRY_PASSWORD:?set NIMBORA_REGISTRY_PASSWORD}
+    entrypoint: ["sh", "-c", 'printf "%s" "$$REGISTRY_PASSWORD" | htpasswd -Bin nimbora > /auth/htpasswd']
+    volumes:
+      - registry-auth:/auth
+    network_mode: none
+    restart: "no"
+
+  registry:
+    image: registry:3.1.5
+    environment:
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: nimbora
+      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+      OTEL_TRACES_EXPORTER: none
+    volumes:
+      - registry-data:/var/lib/registry
+      - registry-auth:/auth:ro
+    ports:
+      - "127.0.0.1:5000:5000" # so the local Docker host can pull built images (Phase 3c)
+    networks: [builder]
+    depends_on:
+      registry-auth:
+        condition: service_completed_successfully
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
 
   web:
     <<: *hardening
@@ -166,9 +231,14 @@ networks:
     ipam:
       config:
         - subnet: 172.28.0.0/24
+  builder: {}
 
 volumes:
   postgres-data:
   valkey-data:
   temporal-data:
   artifacts:
+  build-work:
+  buildkit-cache:
+  registry-data:
+  registry-auth:

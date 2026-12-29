@@ -9,6 +9,7 @@ import re
 import secrets
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,21 @@ _log = get_logger("nimbora.sources")
 STATE_TTL_SECONDS = 600
 SYSTEM = Actor(type="system")
 _FILENAME_SAFE = re.compile(r"[^A-Za-z0-9._ -]")
+
+
+@dataclass(frozen=True)
+class PushEvent:
+    """A push to a project's tracked branch, for the builds module to act on."""
+
+    org_id: uuid.UUID
+    project_id: uuid.UUID
+    commit_sha: str
+
+
+@dataclass(frozen=True)
+class WebhookOutcome:
+    status: str
+    pushes: list[PushEvent] = field(default_factory=list)
 
 
 class IntegrationNotConfiguredError(NimboraError):
@@ -257,7 +273,7 @@ async def handle_webhook(
     signature: str | None,
     body: bytes,
     meta: RequestMeta,
-) -> str:
+) -> WebhookOutcome:
     secret = settings.github_webhook_secret
     if secret is None or not settings.github_enabled:
         raise IntegrationNotConfiguredError("GitHub is not configured on this instance.")
@@ -287,10 +303,11 @@ async def handle_webhook(
     delivery_row = inserted.scalar_one_or_none()
     if delivery_row is None:
         await db.rollback()
-        return "duplicate"
+        return WebhookOutcome("duplicate")
     await db.commit()
 
     status = "ignored"
+    pushes: list[PushEvent] = []
     if isinstance(installation_id, int):
         inst = (
             await db.execute(
@@ -304,13 +321,14 @@ async def handle_webhook(
             if event == "installation":
                 status = _apply_installation_event(db, inst, payload, meta)
             elif event == "push":
-                status = await _apply_push(db, inst, payload, meta)
+                pushes = await _apply_push(db, inst, payload, meta)
+                status = "processed" if pushes else "ignored"
     delivery = await db.get(WebhookDelivery, delivery_row)
     if delivery is not None:
         delivery.status = status
         delivery.processed_at = utcnow()
     await db.commit()
-    return status
+    return WebhookOutcome(status, pushes)
 
 
 def _apply_installation_event(
@@ -331,7 +349,7 @@ def _apply_installation_event(
 
 async def _apply_push(
     db: AsyncSession, inst: GitHubInstallation, payload: dict[str, Any], meta: RequestMeta
-) -> str:
+) -> list[PushEvent]:
     repo_id = (payload.get("repository") or {}).get("id")
     ref = str(payload.get("ref") or "")
     sha = str(payload.get("after") or "")
@@ -340,7 +358,7 @@ async def _apply_push(
         or not ref.startswith("refs/heads/")
         or not re.fullmatch(r"[0-9a-f]{40}", sha)
     ):
-        return "ignored"
+        return []
     branch = ref.removeprefix("refs/heads/")
     rows = (
         (
@@ -359,7 +377,7 @@ async def _apply_push(
     for source in rows:
         source.last_push_sha = sha
         source.last_push_at = utcnow()
-    return "processed" if rows else "ignored"
+    return [PushEvent(inst.org_id, s.project_id, sha) for s in rows]
 
 
 # --- project sources -----------------------------------------------------------------------

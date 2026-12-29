@@ -4,10 +4,9 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
 
 from nimbora.core.deps import DbSession, Meta
-from nimbora.core.errors import NimboraError
 from nimbora.core.runtime import Runtime, get_runtime
 from nimbora.modules.identity.deps import SessionPrincipal
 from nimbora.modules.orgs.deps import IntegrationRead, IntegrationWrite, ProjectRead, ProjectWrite
@@ -22,7 +21,6 @@ from nimbora.modules.sources.schemas import (
     RepositoryOut,
     RootDirectory,
     SourceOut,
-    WebhookResult,
 )
 
 router = APIRouter(tags=["integrations"])
@@ -30,12 +28,6 @@ RuntimeDep = Annotated[Runtime, Depends(get_runtime)]
 ORG = "/orgs/{org_slug}"
 SOURCE = ORG + "/projects/{project_slug}/source"
 _UPLOAD_CHUNK = 1024 * 1024
-
-
-class MissingHeaderError(NimboraError):
-    status_code = 400
-    code = "bad-request"
-    title = "Missing webhook headers"
 
 
 @router.get(f"{ORG}/integrations/github", response_model=GitHubStatusOut)
@@ -99,31 +91,6 @@ async def list_repositories(
     return await service.list_repositories(
         db, ctx, ref=installation, app=service.github_app(runtime.settings)
     )
-
-
-@router.post(
-    "/integrations/github/webhook",
-    response_model=WebhookResult,
-    summary="GitHub webhook receiver (HMAC-verified, no session)",
-)
-async def github_webhook(
-    request: Request, db: DbSession, meta: Meta, runtime: RuntimeDep
-) -> WebhookResult:
-    event = request.headers.get("x-github-event")
-    delivery = request.headers.get("x-github-delivery")
-    if not event or not delivery:
-        raise MissingHeaderError("X-GitHub-Event and X-GitHub-Delivery are required.")
-    body = await request.body()
-    result = await service.handle_webhook(
-        db,
-        settings=runtime.settings,
-        event=event,
-        delivery_id=delivery,
-        signature=request.headers.get("x-hub-signature-256"),
-        body=body,
-        meta=meta,
-    )
-    return WebhookResult(status=result)  # type: ignore[arg-type]
 
 
 # --- project sources -------------------------------------------------------------------------

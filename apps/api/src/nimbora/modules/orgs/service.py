@@ -154,7 +154,7 @@ async def update_org(db: AsyncSession, ctx: OrgContext, *, name: str, meta: Requ
 # --- members -----------------------------------------------------------------------------
 
 
-async def _lock_org(db: AsyncSession, org_id: uuid.UUID) -> None:
+async def lock_org(db: AsyncSession, org_id: uuid.UUID) -> None:
     """Serialize membership changes in one org so the last-owner check cannot race."""
     await db.execute(select(Organization.id).where(Organization.id == org_id).with_for_update())
 
@@ -198,7 +198,7 @@ async def list_members(
 async def update_member_role(
     db: AsyncSession, ctx: OrgContext, *, user_id: uuid.UUID, role: Role, meta: RequestMeta
 ) -> MemberOut:
-    await _lock_org(db, ctx.org_id)
+    await lock_org(db, ctx.org_id)
     membership = await _get_membership(db, ctx.org_id, user_id)
     current = Role(membership.role)
     if Role.OWNER in (current, role) and not ctx.can(Permission.OWNER_MANAGE):
@@ -228,7 +228,7 @@ async def remove_member(
     is_self = user_id == ctx.principal.user_id
     if not is_self and not ctx.can(Permission.MEMBER_WRITE):
         raise ForbiddenError("You do not have permission to remove members.")
-    await _lock_org(db, ctx.org_id)
+    await lock_org(db, ctx.org_id)
     membership = await _get_membership(db, ctx.org_id, user_id)
     if Role(membership.role) == Role.OWNER:
         if not is_self and not ctx.can(Permission.OWNER_MANAGE):
