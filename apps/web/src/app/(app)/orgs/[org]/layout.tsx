@@ -13,6 +13,7 @@ export default async function OrgLayout({ children, params }: LayoutProps<"/orgs
     { href: `/orgs/${org.slug}`, label: "Projects", show: true },
     { href: `/orgs/${org.slug}/members`, label: "Members", show: true },
     { href: `/orgs/${org.slug}/integrations`, label: "Integrations", show: can("integration:read") },
+    { href: `/orgs/${org.slug}/cloud`, label: "Cloud", show: can("cloud:read") },
     // Advanced Mode only shows these in navigation; the API still decides who can use them.
     { href: `/orgs/${org.slug}/tokens`, label: "API tokens", show: advanced && can("token:write") },
     { href: `/orgs/${org.slug}/audit`, label: "Audit log", show: advanced && can("audit:read") },

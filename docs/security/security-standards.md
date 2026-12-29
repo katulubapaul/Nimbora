@@ -92,6 +92,9 @@ enforces what it can.
   accepts nothing else from callers. It listens only on the private worker network. Never give
   another service the socket, and never add an agent operation that takes raw container options.
 - Deployed apps run on one Docker network per organization, reachable only through Caddy.
+- Cloud access (Phase 4) uses only roles assumed with a Nimbora-generated external ID and
+  15-minute sessions. Customer credentials are never stored. Only the worker holds Nimbora's own
+  AWS credentials, and the API cannot import AWS SDK code.
 - Planned hardening (Phase 7): restricted build egress, per-organization builders or cache
   isolation, mTLS to BuildKit, microVM isolation, SBOMs and image signing.
 - OpenTofu runs (Phase 4) follow the same model and receive only the short-lived credentials

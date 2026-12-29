@@ -53,6 +53,8 @@ export const permissions = [
   "audit:read",
   "deployment:write",
   "deployment:approve",
+  "cloud:read",
+  "cloud:write",
   "integration:read",
   "integration:write",
   "token:write",
@@ -338,6 +340,41 @@ export const identitiesSchema = z.object({
   identities: z.array(identitySchema),
 });
 
+export const cloudStatusSchema = z.object({
+  aws_enabled: z.boolean(),
+  reason: z.string().nullable(),
+  principal_arn: z.string().nullable(),
+});
+
+export const connectionStatuses = ["pending", "verifying", "verified", "failed"] as const;
+
+export const connectionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  provider: z.literal("aws"),
+  external_id: z.string(),
+  default_region: z.string(),
+  role_arn: z.string().nullable(),
+  account_id: z.string().nullable(),
+  status: z.enum(connectionStatuses),
+  last_error: z.string().nullable(),
+  last_checked_at: timestamp.nullable(),
+  verified_at: timestamp.nullable(),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+
+export const connectionSetupSchema = z.object({
+  principal_arn: z.string(),
+  external_id: z.string(),
+  role_name: z.string(),
+  stack_name: z.string(),
+  template_version: z.string(),
+  trust_policy: z.record(z.string(), z.unknown()),
+  template: z.record(z.string(), z.unknown()),
+  commands: z.array(z.string()),
+});
+
 export function pageSchema<T extends z.ZodType>(item: T) {
   return z.object({ items: z.array(item), next_cursor: z.string().nullable() });
 }
@@ -368,4 +405,5 @@ export type Build = z.infer<typeof buildSchema>;
 export type Release = z.infer<typeof releaseSchema>;
 export type Deployment = z.infer<typeof deploymentSchema>;
 export type EnvironmentStatus = z.infer<typeof environmentStatusSchema>;
+export type Connection = z.infer<typeof connectionSchema>;
 export type Page<T> = { items: T[]; next_cursor: string | null };

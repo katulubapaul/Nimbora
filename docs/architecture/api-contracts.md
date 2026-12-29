@@ -171,10 +171,26 @@ constant time).
 
 Start and callback endpoints share a limit of 30 requests per 15 minutes per IP.
 
-### Phase 4 — cloud connections, infrastructure, proposals
+## Phase 4a (implemented): AWS connections
+
+All paths are under `/orgs/{org}/cloud`. The API never calls AWS; verification runs on the worker.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/status` | `cloud:read` | `{aws_enabled, reason, principal_arn}` |
+| GET | `/connections` | `cloud:read` | paginated |
+| POST | `/connections` | `cloud:write` | `{name, default_region}` → `201`; Nimbora generates `external_id`. `409` duplicate name; `503` AWS not configured |
+| GET | `/connections/{id}` | `cloud:read` | `status` is `pending`, `verifying`, `verified`, or `failed`; `last_error`, `account_id`, `verified_at` |
+| PATCH | `/connections/{id}` | `cloud:write` | `{name?, default_region?, role_arn?}`; a new `role_arn` resets status to `pending` |
+| DELETE | `/connections/{id}` | `cloud:write` | `204` |
+| GET | `/connections/{id}/setup` | `cloud:read` | `{principal_arn, external_id, role_name, stack_name, template_version, trust_policy, template, commands}` |
+| POST | `/connections/{id}/verify` | `cloud:write` | `202`; `409` without a role ARN or while verifying |
+
+`cloud:read` belongs to every member; `cloud:write` to admins and owners. `cloud:write` cannot be
+granted to API tokens.
+
+### Phase 4b–4d (planned)
 ```
-POST   /api/v1/orgs/{org}/cloud-connections            (returns role template + external ID)
-POST   /api/v1/orgs/{org}/cloud-connections/{id}/verify
 GET/POST /api/v1/orgs/{org}/.../environments/{env}/resources
 POST   /api/v1/orgs/{org}/.../environments/{env}/plans  → 202
 GET    /api/v1/orgs/{org}/proposals[/{id}]

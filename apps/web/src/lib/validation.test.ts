@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { deployBuild, githubSource, specConfirm } from "./validation";
+import { connectionCreate, deployBuild, githubSource, roleArn, specConfirm } from "./validation";
 
 const baseSpec = {
   runtime: "python",
@@ -65,5 +65,25 @@ describe("deployBuild", () => {
 
   it.each(["", "latest", "../builds/x"])("rejects %j", (build_id) => {
     expect(deployBuild.safeParse({ build_id }).success).toBe(false);
+  });
+});
+
+describe("cloud connections", () => {
+  it("accepts regions and role ARNs", () => {
+    expect(connectionCreate.parse({ name: "Prod", default_region: " eu-west-1 " }).default_region).toBe("eu-west-1");
+    expect(roleArn.parse({ role_arn: "arn:aws:iam::123456789012:role/ops/NimboraAccess-abc" }).role_arn).toContain("ops/");
+  });
+
+  it.each([
+    "arn:aws:iam::12345678901:role/x",
+    "arn:aws:iam::123456789012:user/alice",
+    "arn:aws-cn:iam::123456789012:role/x",
+    "arn:aws:iam::123456789012:role/bad name",
+  ])("rejects role ARN %j", (role_arn) => {
+    expect(roleArn.safeParse({ role_arn }).success).toBe(false);
+  });
+
+  it("rejects unknown regions", () => {
+    expect(connectionCreate.safeParse({ name: "x", default_region: "mars-1" }).success).toBe(false);
   });
 });
