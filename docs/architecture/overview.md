@@ -128,9 +128,11 @@ validated by the provider's schema.
 
 See `docs/security/threat-model.md` and `security-standards.md`.
 
-- AuthN: session cookies (HttpOnly, Secure, SameSite=Lax) for the web; hashed bearer tokens for CLI.
-- AuthZ: role → permission mapping, checked in a FastAPI dependency per route; repository layer
-  always scopes by `org_id`; Postgres RLS as a second line of defense.
+- AuthN: the API accepts hashed bearer tokens only (sessions and API tokens). The web app is a
+  backend-for-frontend that keeps the session token in an HttpOnly cookie (ADR-0005).
+- AuthZ: role → permission mapping, checked by the `require()` dependency on every org route;
+  services always scope by `org_id`; Postgres RLS (with a least-privilege DB role) as a second
+  line of defense.
 - Secrets: envelope encryption. A key-encryption key (KEK) from a KMS (AWS KMS, or a local key
   file for development) wraps per-org data keys.
 - Runners: no access to Nimbora's DB or KEK; receive only the short-lived credentials and inputs

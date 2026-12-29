@@ -15,6 +15,8 @@ dependencies = [
     "alembic>=1.20",
     "redis>=8.2",
     "structlog>=26.1",
+    "argon2-cffi>=25.1",
+    "email-validator>=2.2",
 ]
 
 [dependency-groups]
@@ -46,7 +48,9 @@ ignore = []
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
-"migrations/**" = ["N999"]
+"migrations/**" = ["N999", "E501"]
+# Permission names such as "token:write" are not secrets.
+"src/nimbora/modules/orgs/permissions.py" = ["S105"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -72,6 +76,8 @@ markers = ["integration: requires real Postgres and Redis"]
 [tool.coverage.run]
 source = ["nimbora"]
 branch = true
+# SQLAlchemy async runs ORM code in greenlets; without this, coverage under-reports.
+concurrency = ["greenlet", "thread"]
 
 [tool.importlinter]
 root_package = "nimbora"
@@ -85,3 +91,30 @@ layers = [
     "nimbora.modules",
     "nimbora.core",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Module dependency order: projects -> orgs -> identity -> audit"
+type = "layers"
+containers = ["nimbora.modules"]
+layers = ["projects", "orgs", "identity", "audit"]
+
+[[tool.importlinter.contracts]]
+name = "projects does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.projects"]
+forbidden_modules = ["nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "orgs does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.orgs"]
+forbidden_modules = ["nimbora.modules.identity.models", "nimbora.modules.audit.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "identity does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.identity"]
+forbidden_modules = ["nimbora.modules.audit.models"]
+allow_indirect_imports = true

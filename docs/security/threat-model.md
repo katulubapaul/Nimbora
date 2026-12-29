@@ -29,18 +29,18 @@ every phase; each phase spec lists the threats it addresses.
 
 | ID | STRIDE | Threat | Mitigation | Phase |
 |---|---|---|---|---|
-| T-01 | Spoofing | Credential stuffing / brute force on login | Argon2id, rate limits per IP+account, lockout backoff, optional MFA (TOTP/WebAuthn) | 2 |
+| T-01 | Spoofing | Credential stuffing / brute force on login | Argon2id, rate limits per IP and per account (fail closed), uniform failures; MFA (TOTP/WebAuthn) later | 2 ✓ (MFA later) |
 | T-02 | Spoofing | Forged GitHub webhooks | HMAC-SHA256 signature verification with constant-time compare; delivery-ID replay protection | 3 |
-| T-03 | Tampering | CSRF on cookie-authenticated mutations | SameSite=Lax cookies + double-submit CSRF token + Origin check | 2 |
-| T-04 | Info disclosure | Cross-tenant data access (IDOR) | Org-scoped repositories, path-based tenancy with membership check, Postgres RLS, 404 for non-members, tests for every endpoint | 2 |
-| T-05 | Elevation | Role escalation (developer grants self admin) | Permission checks on membership changes; only owners manage owners; last-owner invariant | 2 |
+| T-03 | Tampering | CSRF on cookie-authenticated mutations | API accepts bearer tokens only (no cookies); web mutations are server actions (POST + Origin check) with SameSite=Lax cookies (ADR-0005) | 2 ✓ |
+| T-04 | Info disclosure | Cross-tenant data access (IDOR) | Org-scoped queries, path-based tenancy with membership check, Postgres RLS, 404 for non-members, composite FKs, tests | 2 ✓ |
+| T-05 | Elevation | Role escalation (developer grants self admin) | Permission checks on membership changes; only owners manage owners; invitations capped at inviter's role; token scopes capped at creator's role; last-owner invariant | 2 ✓ |
 | T-06 | Info disclosure | Secrets in logs, errors, or IaC state | Redacting log processor, `SecretStr`, generic error bodies, secrets passed via cloud secret store refs not plaintext | 1 (logs/errors), 5 |
 | T-07 | Elevation | Malicious repo code escapes build and reaches control plane | Builds in isolated ephemeral runners (rootless BuildKit, no host Docker socket), no DB/KEK access, egress policy, CPU/mem/time limits | 3 |
 | T-08 | Elevation | Over-privileged cloud role | Minimal IAM policy template, external ID (confused-deputy), per-environment permission boundaries, session duration ≤ 1 h | 4 |
 | T-09 | Tampering | Prompt injection via repo content/logs causes agent to take harmful action | Agents cannot execute; write tools only create proposals; proposals go through policy and human approval; tool calls are authorized as invoking user | 6 |
 | T-10 | Info disclosure | Sensitive data sent to model provider | Org-level AI opt-out, secret redaction before prompt assembly, provider choice incl. self-hosted models | 6 |
-| T-11 | Repudiation | Actor denies performing an action | Append-only audit log with actor, request ID, IP; DB role without UPDATE/DELETE on audit table | 2 |
-| T-12 | DoS | Resource exhaustion via large bodies or many builds | Request body size limit, rate limits, per-org concurrency quotas for builds/workflows | 1 (body limit), 2–3 |
+| T-11 | Repudiation | Actor denies performing an action | Append-only audit log with actor, request ID, IP; DB role without UPDATE/DELETE on audit table | 2 ✓ |
+| T-12 | DoS | Resource exhaustion via large bodies or many builds | Request body size limit, auth rate limits, bounded password-hash concurrency, per-org quotas for builds/workflows | 1–2 ✓, 3 |
 | T-13 | Tampering | Dependency or image supply-chain compromise | Lockfiles, dependency audit in CI, pinned base images, image digests in releases, SBOM + signing (Phase 7) | 1, 3, 7 |
 | T-14 | Info disclosure | Insecure production configuration (debug, wildcard CORS, default keys) | Startup validation refuses to boot insecure prod config | 1 |
 | T-15 | Spoofing | Host header attacks / cache poisoning | Trusted host allowlist | 1 |
@@ -48,6 +48,8 @@ every phase; each phase spec lists the threats it addresses.
 | T-17 | Tampering | Request ID header injection into logs | Validate inbound `X-Request-ID` against a strict pattern, otherwise replace | 1 |
 | T-18 | Elevation | SSRF via user-supplied URLs (webhooks, git URLs) | Allowlist schemes, resolve and block private/link-local ranges, egress proxy | 3, 5 |
 | T-19 | Info disclosure | KEK compromise | KEK in KMS where available; data keys per org; rotation procedure | 5 |
+| T-20 | Elevation | Stolen or over-scoped API token | Org-bound tokens, scopes ∩ creator's current role, no token/owner management scopes, expiry ≤ 365 days, revocation, revoked when the member leaves | 2 ✓ |
+| T-21 | Tampering | Open redirect after sign-in (`?next=`) | Only same-site relative paths accepted | 2 ✓ |
 
 ## Residual risks and assumptions
 

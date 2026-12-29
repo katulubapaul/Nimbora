@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     database_max_overflow: int = Field(default=10, ge=0, le=100)
     database_statement_timeout_ms: int = Field(default=30_000, ge=100)
 
+    # Role the API connects as (non-superuser, no BYPASSRLS). When set while running migrations,
+    # the migration grants this role the minimum privileges it needs.
+    database_app_role: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_]{0,62}$")
+
     redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
     redis_socket_timeout_seconds: float = Field(default=2.0, gt=0)
 
@@ -48,6 +52,10 @@ class Settings(BaseSettings):
     trusted_hosts: CommaList = Field(default_factory=lambda: ["localhost", "127.0.0.1"])
     max_request_body_bytes: int = Field(default=1_048_576, ge=1024)
     readiness_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
+
+    signup_enabled: bool = True
+    session_idle_days: int = Field(default=7, ge=1, le=90)
+    session_absolute_days: int = Field(default=30, ge=1, le=365)
 
     expose_openapi: bool | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

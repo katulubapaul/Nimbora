@@ -13,15 +13,17 @@ checks, policy enforcement, audit logging, and human approval for sensitive oper
 
 ## Project status
 
-**Early development. Phase 1 (foundation) is complete; nothing user-facing beyond a system status
-page works yet.** See the [roadmap](docs/roadmap.md).
+**Early development. Phases 1–2 are complete: you can sign up, create organizations, invite
+people with roles, create projects and environments, issue API tokens, and review an audit
+log. Nothing is deployed anywhere yet.** See the [roadmap](docs/roadmap.md).
 
-| Works today (Phase 1) | Not built yet |
+| Works today | Not built yet |
 |---|---|
-| API skeleton with health/readiness, RFC 9457 errors, request IDs, security headers, body limits, trusted hosts, production config checks, redacted JSON logs | Sign-in, organizations, projects (Phase 2) |
-| Async Postgres + Alembic tooling, Redis/Valkey client | GitHub integration, builds, deployments (Phase 3) |
-| Next.js UI shell with live system status and strict nonce-based CSP | AWS provisioning (Phase 4) |
-| Docker images, Docker Compose stack, CI | Monitoring, domains, scanning, cost (Phase 5), AI agents (Phase 6), Azure/GCP (Phase 7) |
+| Accounts (email + password), sessions, org-scoped API tokens | GitHub sign-in, MFA, email delivery |
+| Organizations, roles (owner/admin/developer/viewer), invitation links | GitHub integration, builds, deployments (Phase 3) |
+| Projects and environments | AWS provisioning (Phase 4) |
+| Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, secrets, cost (Phase 5) |
+| Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |
 
 ## Quick start
 
@@ -29,12 +31,14 @@ Requirements: Docker with Compose v2.
 
 ```bash
 cp deploy/compose/.env.example deploy/compose/.env
-# Edit deploy/compose/.env and set POSTGRES_PASSWORD and NIMBORA_SECRET_KEY to random values:
+# Edit deploy/compose/.env and set POSTGRES_PASSWORD, NIMBORA_APP_DB_PASSWORD, and
+# NIMBORA_SECRET_KEY to random values:
 #   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose -f deploy/compose/docker-compose.yml up -d --build
 ```
 
-Then open <http://localhost:3000/status>. The API is at <http://localhost:8000>
+Then open <http://localhost:3000> and create an account. To make the instance invitation-only
+afterwards, set `NIMBORA_SIGNUP_ENABLED=false` and restart. The API is at <http://localhost:8000>
 (`/healthz`, `/readyz`, `/api/v1/system/info`, interactive docs at `/api/v1/docs` outside production).
 
 For working on the code without containers, see

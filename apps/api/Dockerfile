@@ -12,8 +12,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # Runtime stage: no build tools, non-root user.
 FROM python:3.13-slim-trixie AS runtime
+# FORWARDED_ALLOW_IPS: which peers uvicorn trusts for X-Forwarded-For (override per deployment).
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" \
-    NIMBORA_ENVIRONMENT=production
+    NIMBORA_ENVIRONMENT=production FORWARDED_ALLOW_IPS=127.0.0.1
 RUN groupadd --system --gid 10001 nimbora \
     && useradd --system --uid 10001 --gid nimbora --no-create-home --shell /usr/sbin/nologin nimbora
 WORKDIR /app
@@ -25,4 +26,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
 CMD ["uvicorn", "nimbora.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", \
-     "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1"]
+     "--no-access-log", "--proxy-headers"]

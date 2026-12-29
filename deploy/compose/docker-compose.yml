@@ -1,6 +1,6 @@
-# Nimbora local development / single-host stack (Phase 1).
+# Nimbora local development / single-host stack.
 #
-#   cp deploy/compose/.env.example deploy/compose/.env   # then edit secrets
+#   cp deploy/compose/.env.example deploy/compose/.env   # then set every secret
 #   docker compose -f deploy/compose/docker-compose.yml up --build
 #
 # Host ports bind to 127.0.0.1 only. Put a TLS-terminating reverse proxy in front for any
@@ -8,14 +8,14 @@
 
 name: nimbora
 
-x-api-env: &api-env
+x-common-env: &common-env
   NIMBORA_ENVIRONMENT: ${NIMBORA_ENVIRONMENT:-development}
   NIMBORA_SECRET_KEY: ${NIMBORA_SECRET_KEY:?set NIMBORA_SECRET_KEY in deploy/compose/.env}
-  NIMBORA_DATABASE_URL: postgresql+asyncpg://nimbora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/nimbora
   NIMBORA_REDIS_URL: redis://valkey:6379/0
   # "api" is how the web container reaches the API; 127.0.0.1 is used by the container healthcheck.
   NIMBORA_TRUSTED_HOSTS: ${NIMBORA_TRUSTED_HOSTS:-localhost,127.0.0.1,api}
   NIMBORA_LOG_FORMAT: ${NIMBORA_LOG_FORMAT:-json}
+  NIMBORA_SIGNUP_ENABLED: ${NIMBORA_SIGNUP_ENABLED:-true}
 
 services:
   postgres:
@@ -24,10 +24,13 @@ services:
       POSTGRES_USER: nimbora
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: nimbora
+      NIMBORA_APP_DB_PASSWORD: ${NIMBORA_APP_DB_PASSWORD:?set NIMBORA_APP_DB_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     ports:
       - "127.0.0.1:5432:5432"
+    networks: [nimbora]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nimbora -d nimbora"]
       interval: 5s
@@ -43,6 +46,7 @@ services:
       - valkey-data:/data
     ports:
       - "127.0.0.1:6379:6379"
+    networks: [nimbora]
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
@@ -51,9 +55,14 @@ services:
     restart: unless-stopped
 
   migrate:
+    # Runs as the database owner and grants the app role least privilege.
     build: ../../apps/api
     command: ["alembic", "upgrade", "head"]
-    environment: *api-env
+    environment:
+      <<: *common-env
+      NIMBORA_DATABASE_URL: postgresql+asyncpg://nimbora:${POSTGRES_PASSWORD}@postgres:5432/nimbora
+      NIMBORA_DATABASE_APP_ROLE: nimbora_app
+    networks: [nimbora]
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,7 +70,13 @@ services:
 
   api:
     build: ../../apps/api
-    environment: *api-env
+    environment:
+      <<: *common-env
+      # Non-superuser without BYPASSRLS: row-level security applies.
+      NIMBORA_DATABASE_URL: postgresql+asyncpg://nimbora_app:${NIMBORA_APP_DB_PASSWORD}@postgres:5432/nimbora
+      # Trust X-Forwarded-For only from containers on this network (the web app), so
+      # per-IP rate limits see real client addresses.
+      FORWARDED_ALLOW_IPS: 172.28.0.0/24
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -69,6 +84,7 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
+    networks: [nimbora]
     read_only: true
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]
@@ -79,16 +95,25 @@ services:
     build: ../../apps/web
     environment:
       NIMBORA_API_URL: http://api:8000
+      # Set to "false" only when serving over plain HTTP on a non-localhost address.
+      NIMBORA_COOKIE_SECURE: ${NIMBORA_COOKIE_SECURE:-true}
     depends_on:
       api:
         condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
+    networks: [nimbora]
     read_only: true
     tmpfs: [/tmp, /app/.next/cache]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     restart: unless-stopped
+
+networks:
+  nimbora:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
 
 volumes:
   postgres-data:

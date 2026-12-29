@@ -11,13 +11,23 @@ enforces what it can.
   explicit (no `*`).
 - Secrets in settings are `SecretStr` and never appear in `repr`, logs, or error messages.
 
-## 2. Authentication (Phase 2)
+## 2. Authentication (implemented in Phase 2)
 
-- Passwords: Argon2id (`argon2-cffi` defaults or stronger), min length 12, check against a
-  breached-password list where available offline.
-- Session tokens and API tokens: 256-bit random, stored as SHA-256 hashes, shown once.
-- Cookies: `HttpOnly`, `Secure` (except local dev over http), `SameSite=Lax`, `__Host-` prefix.
-- Rotate session on login and privilege change; idle timeout 7 days, absolute 30 days (configurable).
+- Passwords: Argon2id (`argon2-cffi` defaults), 12–128 characters, not equal to the email.
+  Hashing runs off the event loop with at most 4 concurrent hashes. Unknown emails are verified
+  against a dummy hash so timing does not reveal which accounts exist. (A breached-password check
+  is not implemented yet.)
+- Session tokens, API tokens, invitation tokens: 256-bit random with type prefixes, stored as
+  SHA-256 hashes, shown once.
+- The API accepts bearer tokens only (ADR-0005). The web stores the session token in an
+  `HttpOnly`, `SameSite=Lax`, `Secure`, `__Host-`-prefixed cookie (`Secure` can be disabled only
+  via `NIMBORA_COOKIE_SECURE=false` for plain-HTTP, non-localhost setups).
+- New session on every login; password change revokes all other sessions. Idle timeout 7 days,
+  absolute 30 days (configurable).
+- Rate limits (Redis, fail closed with `503`): login 10/15 min per email and 50 per IP; sign-up
+  10/h per IP; password change 10/15 min per user.
+- Known trade-off: sign-up returns `409` for an existing email, which reveals that the account
+  exists. Rate limits bound enumeration; email verification (planned) will remove it.
 
 ## 3. Authorization
 
@@ -25,7 +35,10 @@ enforces what it can.
   `Depends(require("project:write"))`.
 - Tenancy comes from the path and membership, never from client-supplied body fields.
 - Repository methods take `org_id` as a required argument and always filter by it.
-- Postgres RLS enabled on tenant tables (Phase 2), with a session variable set per transaction.
+- Postgres RLS (`FORCE`) on `projects`, `environments`, `audit_events`, keyed on a
+  transaction-local setting. The API connects as a role that is neither superuser nor
+  `BYPASSRLS`; the integration suite runs as such a role.
+- The application role has only `SELECT, INSERT` on `audit_events`.
 - Non-members receive `404`. Members lacking permission receive `403`.
 
 ## 4. Input and output
