@@ -30,10 +30,13 @@ export interface ApiClientOptions {
   forwardHeaders?: Record<string, string>;
 }
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface RequestOptions {
   body?: unknown;
+  /** Multipart body (file uploads). Mutually exclusive with `body`. */
+  formData?: FormData;
+  timeoutMs?: number;
   /** Non-2xx statuses whose body is still a valid `T` (e.g. 503 readiness). */
   acceptStatuses?: readonly number[];
   query?: Record<string, string | number | undefined>;
@@ -64,7 +67,7 @@ export class ApiClient {
     method: Method,
     path: string,
     schema: z.ZodType<T>,
-    { body, acceptStatuses = [], query }: RequestOptions = {},
+    { body, formData, acceptStatuses = [], query, timeoutMs }: RequestOptions = {},
   ): Promise<ApiResult<T>> {
     const url = new URL(`${this.baseUrl}${path}`);
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -72,23 +75,24 @@ export class ApiClient {
     }
     const headers = { ...this.headers };
     if (body !== undefined) headers["content-type"] = "application/json";
+    const timeout = timeoutMs ?? this.timeoutMs;
 
     let response: Response;
     try {
       response = await this.fetchImpl(url.toString(), {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: formData ?? (body === undefined ? undefined : JSON.stringify(body)),
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(timeout),
       });
     } catch (err) {
       const isTimeout = err instanceof DOMException && err.name === "TimeoutError";
       return {
         ok: false,
         error: isTimeout
-          ? { kind: "timeout", message: `No response within ${this.timeoutMs} ms` }
+          ? { kind: "timeout", message: `No response within ${timeout} ms` }
           : { kind: "network", message: "The Nimbora API could not be reached" },
       };
     }

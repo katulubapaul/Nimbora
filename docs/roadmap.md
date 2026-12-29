@@ -8,7 +8,7 @@ are updated. Status is updated in this file.
 |---|---|---|
 | 1 | Foundation and project structure | **Implemented** (`.kiro/specs/phase-1-foundation`) |
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
-| 3 | GitHub integration (incl. GitHub sign-in), application detection, builds, deployment workflows (Temporal) | Next |
+| 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds, GitHub sign-in · 3c: releases and deploys to a local Docker target | **3a implemented** (`.kiro/specs/phase-3-source-to-release`); 3b next |
 | 4 | AWS connection, OpenTofu provisioning, proposals/approvals, app management | Not started |
 | 5 | Monitoring, logs, alerts, domains/HTTPS, security scanning, secrets, cost | Not started |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
@@ -38,12 +38,17 @@ are updated. Status is updated in this file.
 - Deferred: GitHub sign-in (Phase 3), MFA, email verification and delivery, org deletion,
   instance admin role.
 
-## Phase 3: Source to running release (next)
+## Phase 3: Source to running release
 
-- GitHub App integration and GitHub sign-in, webhook verification, upload flow.
-- Deterministic app detectors (Node, Python, Go, static, Dockerfile).
-- Temporal server + worker; build workflow with BuildKit in isolated runners.
-- Releases, deployments, rollback workflows (local Docker target for development, AWS in Phase 4).
+- **3a (done):** GitHub App connection with hijack-resistant install flow, verified and
+  deduplicated webhooks (push tracking), archive uploads, source snapshots, deterministic
+  detection (Dockerfile, Node.js, Python, Go, static), editable and confirmable app spec,
+  Temporal dev server and worker in Compose. GitHub calls are tested against a simulated GitHub,
+  not yet against github.com (see `docs/integrations/github-app.md`).
+- **3b (next):** BuildKit builds from snapshots in isolated, resource-limited runners; image
+  registry; build logs; automatic builds on push; GitHub sign-in.
+- **3c:** immutable releases, deploy and rollback workflows to a local Docker target, approvals
+  for protected environments.
 
 ## Phase 4: AWS
 

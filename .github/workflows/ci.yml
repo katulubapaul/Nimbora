@@ -136,6 +136,21 @@ jobs:
             -H 'content-type: application/json' -d '{"slug":"web","name":"Web"}'
           curl -fsS http://127.0.0.1:8000/api/v1/orgs/ci/audit-events -H "authorization: Bearer $TOKEN" \
             | grep -q project.create
+          # Upload an archive and run detection through Temporal and the worker.
+          mkdir -p /tmp/app && printf '{"dependencies":{"next":"16"},"scripts":{"build":"next build","start":"next start"}}' > /tmp/app/package.json
+          tar -czf /tmp/app.tar.gz -C /tmp app
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/orgs/ci/projects/web/source/upload \
+            -H "authorization: Bearer $TOKEN" -F "file=@/tmp/app.tar.gz"
+          DET=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/orgs/ci/projects/web/detections \
+            -H "authorization: Bearer $TOKEN" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+          for i in $(seq 1 30); do
+            STATUS=$(curl -fsS http://127.0.0.1:8000/api/v1/orgs/ci/projects/web/detections/$DET \
+              -H "authorization: Bearer $TOKEN" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d["status"], (d["result"] or {}).get("framework"))')
+            echo "$STATUS"
+            case "$STATUS" in "succeeded nextjs") break;; failed*) exit 1;; esac
+            sleep 2
+          done
+          test "$STATUS" = "succeeded nextjs"
       - name: Compose logs on failure
         if: failure()
         env:

@@ -4,7 +4,7 @@
 #   docker compose -f deploy/compose/docker-compose.yml up --build
 #
 # Host ports bind to 127.0.0.1 only. Put a TLS-terminating reverse proxy in front for any
-# non-local use. Temporal, workers, and build runners are added in Phase 3.
+# non-local use. Build runners are added in Phase 3b.
 
 name: nimbora
 
@@ -16,6 +16,28 @@ x-common-env: &common-env
   NIMBORA_TRUSTED_HOSTS: ${NIMBORA_TRUSTED_HOSTS:-localhost,127.0.0.1,api}
   NIMBORA_LOG_FORMAT: ${NIMBORA_LOG_FORMAT:-json}
   NIMBORA_SIGNUP_ENABLED: ${NIMBORA_SIGNUP_ENABLED:-true}
+  NIMBORA_TEMPORAL_ADDRESS: temporal:7233
+
+x-app-env: &app-env
+  <<: *common-env
+  # Non-superuser without BYPASSRLS: row-level security applies.
+  NIMBORA_DATABASE_URL: postgresql+asyncpg://nimbora_app:${NIMBORA_APP_DB_PASSWORD}@postgres:5432/nimbora
+  # GitHub App (optional). Empty values leave GitHub features disabled.
+  # See docs/integrations/github-app.md.
+  NIMBORA_GITHUB_APP_ID: ${NIMBORA_GITHUB_APP_ID:-}
+  NIMBORA_GITHUB_APP_SLUG: ${NIMBORA_GITHUB_APP_SLUG:-}
+  NIMBORA_GITHUB_CLIENT_ID: ${NIMBORA_GITHUB_CLIENT_ID:-}
+  NIMBORA_GITHUB_CLIENT_SECRET: ${NIMBORA_GITHUB_CLIENT_SECRET:-}
+  NIMBORA_GITHUB_PRIVATE_KEY: ${NIMBORA_GITHUB_PRIVATE_KEY:-}
+  NIMBORA_GITHUB_WEBHOOK_SECRET: ${NIMBORA_GITHUB_WEBHOOK_SECRET:-}
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  networks: [nimbora]
 
 services:
   postgres:
@@ -54,6 +76,28 @@ services:
       retries: 20
     restart: unless-stopped
 
+  temporal:
+    # Temporal's development server with SQLite persistence: fine for a single host. For larger
+    # installations, point NIMBORA_TEMPORAL_ADDRESS at a Temporal cluster or Temporal Cloud.
+    image: temporalio/temporal:1.11.0
+    command:
+      ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db", "--log-level", "warn"]
+    # Runs as root only so it can write the named volume; all capabilities are dropped.
+    user: "0:0"
+    volumes:
+      - temporal-data:/data
+    ports:
+      - "127.0.0.1:8233:8233" # Temporal Web UI (workflow history)
+    networks: [nimbora]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
   migrate:
     # Runs as the database owner and grants the app role least privilege.
     build: ../../apps/api
@@ -69,45 +113,53 @@ services:
     restart: "no"
 
   api:
+    <<: *hardening
     build: ../../apps/api
     environment:
-      <<: *common-env
-      # Non-superuser without BYPASSRLS: row-level security applies.
-      NIMBORA_DATABASE_URL: postgresql+asyncpg://nimbora_app:${NIMBORA_APP_DB_PASSWORD}@postgres:5432/nimbora
+      <<: *app-env
       # Trust X-Forwarded-For only from containers on this network (the web app), so
       # per-IP rate limits see real client addresses.
       FORWARDED_ALLOW_IPS: 172.28.0.0/24
+    volumes:
+      - artifacts:/app/var/artifacts
     depends_on:
       migrate:
         condition: service_completed_successfully
       valkey:
         condition: service_healthy
+      temporal:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
-    networks: [nimbora]
-    read_only: true
-    tmpfs: [/tmp]
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
-    restart: unless-stopped
+
+  worker:
+    <<: *hardening
+    build: ../../apps/api
+    command: ["python", "-m", "nimbora.worker"]
+    environment: *app-env
+    volumes:
+      - artifacts:/app/var/artifacts
+    healthcheck:
+      disable: true # the worker serves no HTTP; Temporal shows whether it is polling
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_healthy
 
   web:
+    <<: *hardening
     build: ../../apps/web
     environment:
       NIMBORA_API_URL: http://api:8000
       # Set to "false" only when serving over plain HTTP on a non-localhost address.
       NIMBORA_COOKIE_SECURE: ${NIMBORA_COOKIE_SECURE:-true}
+    tmpfs: [/tmp, /app/.next/cache]
     depends_on:
       api:
         condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
-    networks: [nimbora]
-    read_only: true
-    tmpfs: [/tmp, /app/.next/cache]
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
-    restart: unless-stopped
 
 networks:
   nimbora:
@@ -118,3 +170,5 @@ networks:
 volumes:
   postgres-data:
   valkey-data:
+  temporal-data:
+  artifacts:

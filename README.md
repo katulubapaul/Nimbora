@@ -13,14 +13,16 @@ checks, policy enforcement, audit logging, and human approval for sensitive oper
 
 ## Project status
 
-**Early development. Phases 1–2 are complete: you can sign up, create organizations, invite
-people with roles, create projects and environments, issue API tokens, and review an audit
-log. Nothing is deployed anywhere yet.** See the [roadmap](docs/roadmap.md).
+**Early development. Phases 1–2 and 3a are complete: accounts, organizations, roles, projects,
+environments, API tokens, an audit log, GitHub App connection, archive uploads, and automatic
+detection of how an app should be built and run. Nothing is built or deployed yet (Phase 3b–3c).**
+See the [roadmap](docs/roadmap.md).
 
 | Works today | Not built yet |
 |---|---|
 | Accounts (email + password), sessions, org-scoped API tokens | GitHub sign-in, MFA, email delivery |
-| Organizations, roles (owner/admin/developer/viewer), invitation links | GitHub integration, builds, deployments (Phase 3) |
+| Organizations, roles (owner/admin/developer/viewer), invitation links | Builds (3b), releases and deployments (3c) |
+| GitHub App connection, archive uploads, app detection (Node, Python, Go, Docker, static) | Verification against real GitHub (tested against a simulated GitHub so far) |
 | Projects and environments | AWS provisioning (Phase 4) |
 | Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, secrets, cost (Phase 5) |
 | Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |

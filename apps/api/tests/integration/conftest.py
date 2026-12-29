@@ -23,6 +23,7 @@ import httpx
 import pytest
 from redis.asyncio import Redis
 from sqlalchemy.engine import make_url
+from temporalio.testing import WorkflowEnvironment
 
 from nimbora.main import create_app
 from tests.conftest import SettingsFactory, client_for
@@ -33,9 +34,11 @@ API_ROOT = Path(__file__).resolve().parents[2]
 APP_ROLE = "nimbora_it_app"
 APP_PASSWORD = "nimbora_it_app"  # test-only role in a throwaway database
 TABLES = (
+    "app_detections, source_snapshots, project_sources, webhook_deliveries, github_installations, "
     "audit_events, environments, projects, api_tokens, invitations, memberships, "
     "organizations, sessions, users"
 )
+TEMPORAL_CLI = os.environ.get("NIMBORA_TEST_TEMPORAL_CLI")  # optional pre-downloaded dev server
 DEFAULT_PASSWORD = "correct horse battery staple"
 
 
@@ -107,6 +110,19 @@ async def databases() -> AsyncIterator[Databases]:
     finally:
         await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
         await admin.close()
+
+
+@pytest.fixture(scope="session")
+async def temporal_env() -> AsyncIterator[WorkflowEnvironment]:
+    """A real Temporal dev server (downloaded automatically unless NIMBORA_TEST_TEMPORAL_CLI is set)."""
+    env = await WorkflowEnvironment.start_local(
+        dev_server_existing_path=TEMPORAL_CLI,
+        dev_server_extra_args=["--log-level", "error"],
+    )
+    try:
+        yield env
+    finally:
+        await env.shutdown()
 
 
 @pytest.fixture

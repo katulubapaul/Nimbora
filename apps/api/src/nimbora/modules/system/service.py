@@ -28,10 +28,10 @@ class ReadinessService:
         async def redis_check() -> None:
             await redis_client.ping(redis)
 
-        return cls(
-            {"database": runtime.db.ping, "redis": redis_check},
-            timeout_seconds=runtime.settings.readiness_timeout_seconds,
-        )
+        checks: dict[str, Check] = {"database": runtime.db.ping, "redis": redis_check}
+        if runtime.temporal.configured:
+            checks["temporal"] = runtime.temporal.ping
+        return cls(checks, timeout_seconds=runtime.settings.readiness_timeout_seconds)
 
     async def _run(self, name: str, check: Check) -> CheckResult:
         start = time.perf_counter()

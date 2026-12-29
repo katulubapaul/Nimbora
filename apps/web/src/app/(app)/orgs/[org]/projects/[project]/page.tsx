@@ -5,6 +5,8 @@ import { seg } from "@/lib/api/client";
 import { environmentKinds, environmentSchema, pageSchema, projectSchema } from "@/lib/api/schemas";
 import { requireOrg, requireUser, unwrap } from "@/lib/api/server";
 
+import { DetectionSection } from "./detection-section";
+import { SourceSection } from "./source-section";
 import {
   createEnvironment,
   deleteEnvironment,
@@ -42,6 +44,9 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
           </p>
         )}
       </div>
+
+      <SourceSection api={api} org={org} projectSlug={project.slug} advanced={advanced} />
+      <DetectionSection api={api} org={org} projectSlug={project.slug} advanced={advanced} />
 
       <section aria-labelledby="envs-heading" className="space-y-3">
         <h3 id="envs-heading" className="font-heading text-lg font-semibold">
