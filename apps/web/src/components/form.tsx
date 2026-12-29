@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useActionState, useContext, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useActionState, useContext, useId, useSyncExternalStore, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -135,7 +135,9 @@ export function Field({
 }) {
   const error = useFieldError(name);
   const value = useRetained(name, defaultValue);
-  const id = `field-${name}`;
+  // Unique per instance: a page can hold several forms with the same field name (one per row),
+  // and duplicate ids would point each label at the first matching control.
+  const id = useId();
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
@@ -180,7 +182,9 @@ export function SelectField({
 }) {
   const error = useFieldError(name);
   const value = useRetained(name, defaultValue);
-  const id = `field-${name}`;
+  // Unique per instance: a page can hold several forms with the same field name (one per row),
+  // and duplicate ids would point each label at the first matching control.
+  const id = useId();
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className={hideLabel ? "sr-only" : undefined}>
