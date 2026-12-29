@@ -1,0 +1,95 @@
+# Nimbora local development / single-host stack (Phase 1).
+#
+#   cp deploy/compose/.env.example deploy/compose/.env   # then edit secrets
+#   docker compose -f deploy/compose/docker-compose.yml up --build
+#
+# Host ports bind to 127.0.0.1 only. Put a TLS-terminating reverse proxy in front for any
+# non-local use. Temporal, workers, and build runners are added in Phase 3.
+
+name: nimbora
+
+x-api-env: &api-env
+  NIMBORA_ENVIRONMENT: ${NIMBORA_ENVIRONMENT:-development}
+  NIMBORA_SECRET_KEY: ${NIMBORA_SECRET_KEY:?set NIMBORA_SECRET_KEY in deploy/compose/.env}
+  NIMBORA_DATABASE_URL: postgresql+asyncpg://nimbora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/nimbora
+  NIMBORA_REDIS_URL: redis://valkey:6379/0
+  # "api" is how the web container reaches the API; 127.0.0.1 is used by the container healthcheck.
+  NIMBORA_TRUSTED_HOSTS: ${NIMBORA_TRUSTED_HOSTS:-localhost,127.0.0.1,api}
+  NIMBORA_LOG_FORMAT: ${NIMBORA_LOG_FORMAT:-json}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: nimbora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: nimbora
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nimbora -d nimbora"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  valkey:
+    # BSD-licensed, Redis-protocol compatible.
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - valkey-data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build: ../../apps/api
+    command: ["alembic", "upgrade", "head"]
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: ../../apps/api
+    environment: *api-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  web:
+    build: ../../apps/web
+    environment:
+      NIMBORA_API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  valkey-data:

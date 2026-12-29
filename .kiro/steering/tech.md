@@ -1,0 +1,47 @@
+---
+inclusion: always
+---
+
+# Technology standards
+
+## Backend (`apps/api`)
+
+- Python 3.13, managed with `uv` (`uv sync`, `uv run`). Lockfile `uv.lock` is committed.
+- FastAPI + Pydantic v2 for HTTP. Async everywhere on request paths.
+- SQLAlchemy 2.x async ORM with `asyncpg`; Alembic for migrations. Every schema change is a
+  migration, reviewed, reversible where practical.
+- Redis protocol for caching, rate limiting, and short-lived coordination (Valkey by default in
+  Compose). Never the source of truth.
+- Temporal for any multi-step or long-running operation (builds, deploys, provisioning,
+  rollbacks). HTTP handlers start workflows; they do not perform infrastructure work inline.
+- OpenTofu for infrastructure provisioning, executed only inside Temporal activities in an
+  isolated runner.
+- Logging: `structlog` JSON logs. Never log secrets, tokens, credentials, or full request bodies.
+- Lint/format: `ruff`. Types: `mypy --strict`. Module boundaries: `import-linter`.
+
+## Frontend (`apps/web`)
+
+- Next.js (App Router), React, TypeScript (strict), Tailwind CSS, shadcn/ui.
+- pnpm. Lockfile committed.
+- Validate every API response with `zod` at the boundary. No `any`.
+- Server components by default; client components only for interactivity.
+- The browser talks only to the Nimbora API. No cloud SDKs or provider credentials in the browser.
+- Next.js 16 conventions differ from older versions (e.g. `src/proxy.ts` replaces middleware).
+  Check the docs bundled in `apps/web/node_modules/next/dist/docs/` before using an API.
+- CSP is nonce-based (`src/proxy.ts`), so pages render per request. Do not add inline scripts
+  or third-party script/style origins without updating the CSP and its tests.
+
+## AI (Phase 6)
+
+- LangGraph for agent orchestration; a `ModelProvider` abstraction (Bedrock first).
+- Agents only use registered tools that map to API operations under the caller's permissions.
+
+## Observability
+
+- OpenTelemetry for traces/metrics, Prometheus, Grafana, Loki. Health endpoints:
+  `/healthz` (liveness, no dependencies) and `/readyz` (dependencies).
+
+## Dependencies
+
+- Prefer the standard library and existing dependencies. Adding a dependency requires a reason
+  in the PR description. Pin via lockfiles; CI runs dependency audits.
