@@ -25,8 +25,13 @@ describe("specConfirm", () => {
     expect(out.env_vars).toEqual(["DATABASE_URL", "SECRET_KEY", "DEBUG"]);
   });
 
+  it("accepts the repository root as a static output directory", () => {
+    expect(specConfirm.parse({ ...baseSpec, runtime: "static", output_directory: "." }).output_directory).toBe(".");
+  });
+
   it.each([
     [{ start_command: "uvicorn main:app\nrm -rf /" }, "start_command"],
+    [{ output_directory: "./dist" }, "output_directory"],
     [{ port: "70000" }, "port"],
     [{ env_vars: "lower_case" }, "env_vars"],
     [{ output_directory: "../dist" }, "output_directory"],

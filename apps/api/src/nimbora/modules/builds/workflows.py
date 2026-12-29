@@ -8,6 +8,7 @@ from datetime import timedelta
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError, ApplicationError, CancelledError
+from temporalio.workflow import ActivityCancellationType
 
 with workflow.unsafe.imports_passed_through():
     from nimbora.modules.builds.workflow_types import (
@@ -40,8 +41,10 @@ class BuildImageWorkflow:
                 ACTIVITY_RUN,
                 inp,
                 start_to_close_timeout=timedelta(seconds=inp.timeout_seconds + 300),
-                heartbeat_timeout=timedelta(seconds=60),
+                heartbeat_timeout=timedelta(seconds=30),
                 retry_policy=RetryPolicy(maximum_attempts=1),
+                # Report "canceled" only after buildctl has actually been stopped.
+                cancellation_type=ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
             )
         except (asyncio.CancelledError, CancelledError):
             await self._finish(

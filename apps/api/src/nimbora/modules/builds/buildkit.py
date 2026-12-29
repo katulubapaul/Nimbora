@@ -24,7 +24,7 @@ from nimbora.core.logging import get_logger
 
 _log = get_logger("nimbora.buildkit")
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-_HEARTBEAT_SECONDS = 15
+_HEARTBEAT_SECONDS = 2  # also how quickly a cancel request reaches the build
 TRUNCATION_NOTICE = b"\n[nimbora] Log limit reached; further output was discarded.\n"
 
 

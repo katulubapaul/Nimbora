@@ -224,6 +224,9 @@ async def test_cancel_and_concurrency_limit(b: B) -> None:
     done = await finish(b, first["id"])
     assert done["status"] == "canceled"
     assert done["error"] is None
+    # The build process was actually stopped before the status changed.
+    logs = (await b.api.get(f"/orgs/acme/projects/web/builds/{first['id']}/logs", b.owner)).json()
+    assert "Build canceled." in logs["content"]
     assert (
         await b.api.post(f"/orgs/acme/projects/web/builds/{first['id']}/cancel", b.owner)
     ).status_code == 409
