@@ -110,6 +110,8 @@ jobs:
           python-version: "3.13"
           enable-cache: true
       - run: uv sync --frozen
+      - name: Allow unprivileged user namespaces (rootless BuildKit; Ubuntu 23.10+ restricts them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Start an authenticated registry and rootless BuildKit on a private network
         run: |
           docker network create builder
@@ -137,6 +139,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Allow unprivileged user namespaces (rootless BuildKit; Ubuntu 23.10+ restricts them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Validate Compose file
         env:
           POSTGRES_PASSWORD: ci-only
