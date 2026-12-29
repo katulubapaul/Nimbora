@@ -88,7 +88,7 @@
 - [x] 1. Settings, permissions (`deployment:write`, `deployment:approve`), `nimbora.core.events`.
 - [x] 2. Migration 0004 with RLS; models; `alembic check` clean (`test_dependencies.py`).
 - [x] 3. Deploy agent: Docker client, Caddy client, policy, routes. Unit tests against the
-  simulated Docker API and a real Caddy (`tests/unit/test_agent.py`, 15 tests).
+  simulated Docker API and a real Caddy (`tests/unit/test_agent.py`, 17 tests).
 - [x] 4. Deployments module: service, router, `DeployRelease` and `TeardownEnvironments`
   workflows, agent client. Integration tests (`tests/integration/test_deployments.py`, 7 tests)
   cover deploy, redeploy, rollback, failure keeping the previous release, approvals (self,
@@ -109,5 +109,9 @@
 - The simulated Docker Engine API runs each "container" as a real HTTP server on its own
   loopback address. Test apps listen on a free port because this development sandbox already
   has a listener on 8080.
+- The first CI run against real Docker found that container names (`nimbora-app-<env>-<deployment>`,
+  85 characters) are not resolvable DNS labels, so health checks never reached the app. Names are
+  now `nimbora-app-<deployment hex>` (44 characters), the simulated Docker API rejects names over
+  63 characters, and routing checks the environment label instead of the name.
 - Real Docker could not run in the development sandbox. The Compose smoke test in CI is the
   check against a real Docker daemon, real Caddy, and the real registry.

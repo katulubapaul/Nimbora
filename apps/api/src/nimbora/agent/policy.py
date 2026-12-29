@@ -71,12 +71,14 @@ def org_network(org_id: uuid.UUID) -> str:
     return f"nimbora-org-{org_id}"
 
 
-def container_name(environment_id: uuid.UUID, deployment_id: uuid.UUID) -> str:
-    return f"nimbora-app-{environment_id}-{deployment_id}"
+def container_name(deployment_id: uuid.UUID) -> str:
+    """One container per deployment. Also its DNS name on the org network, so it must stay a
+    valid DNS label (at most 63 characters): Caddy and the health check dial it by name."""
+    return f"nimbora-app-{deployment_id.hex}"
 
 
 def is_managed_name(name: str) -> bool:
-    return bool(re.fullmatch(r"nimbora-app-[0-9a-f-]{36}-[0-9a-f-]{36}", name))
+    return bool(re.fullmatch(r"nimbora-app-[0-9a-f]{32}", name))
 
 
 def labels(

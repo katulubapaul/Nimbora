@@ -193,7 +193,7 @@ def create_agent_app(
         await st.docker.pull(ref.pull_repository, ref.digest, auth)
         policy.check_user(await st.docker.image_user(ref.pull_ref))
 
-        name = policy.container_name(body.environment_id, body.deployment_id)
+        name = policy.container_name(body.deployment_id)
         await st.docker.remove(name)  # idempotent retry: start from a clean slate
         spec = policy.container_body(
             st.settings,
@@ -219,11 +219,15 @@ def create_agent_app(
     @app.put("/v1/environments/{environment_id}/route")
     async def route(environment_id: uuid.UUID, body: RouteIn, st: AgentState) -> dict[str, str]:
         policy.check_hostname(st.settings, body.hostname)
-        if not policy.is_managed_name(body.container) or str(environment_id) not in body.container:
+        if not policy.is_managed_name(body.container):
             raise policy.PolicyError("Unknown container.")
         info = await st.docker.inspect(body.container)
         labels = ((info or {}).get("Config") or {}).get("Labels") or {}
-        if labels.get(policy.MANAGED) != "true" or labels.get("nimbora.org") != str(body.org_id):
+        if (
+            labels.get(policy.MANAGED) != "true"
+            or labels.get("nimbora.org") != str(body.org_id)
+            or labels.get("nimbora.environment") != str(environment_id)
+        ):
             raise policy.PolicyError("Unknown container.")
         dial = dial_for(st, info, body.container, policy.org_network(body.org_id), body.port)
         await st.caddy.upsert_route(str(environment_id), body.hostname, dial)

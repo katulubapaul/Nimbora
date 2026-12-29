@@ -277,3 +277,25 @@ def test_compose_caddy_config_matches_base_config() -> None:
     path = Path(__file__).parents[4] / "deploy" / "compose" / "caddy" / "caddy.json"
     expected = base_config("172.29.0.2:2019", ["172.29.0.2:2019"], ":8080", "apps")
     assert json.loads(path.read_text()) == expected
+
+
+async def test_route_refuses_another_environments_container(agent: A) -> None:
+    name = (await agent.deploy()).json()["container"]
+    other_env = uuid.uuid4()
+    r = await agent.call(
+        "PUT",
+        f"/v1/environments/{other_env}/route",
+        {
+            "org_id": str(ORG),
+            "hostname": "staging.web.acme.apps.localhost",
+            "container": name,
+            "port": agent.port,
+        },
+    )
+    assert r.status_code == 422
+
+
+def test_container_names_are_valid_dns_labels() -> None:
+    name = policy.container_name(uuid.uuid4())
+    assert len(name) <= 63
+    assert policy.is_managed_name(name)

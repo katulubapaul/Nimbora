@@ -113,6 +113,8 @@ class FakeDocker:
 
         async def container_create(request: Request) -> Response:
             name = request.query_params["name"]
+            # Real Docker accepts longer names, but they cannot be resolved on the network.
+            assert len(name) <= 63, f"container name is not a valid DNS label: {name}"
             if self._find(name):
                 return JSONResponse(
                     {"message": f"Conflict. The container name {name} is already in use"}, 409
