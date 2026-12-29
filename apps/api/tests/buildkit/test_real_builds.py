@@ -148,7 +148,11 @@ async def test_build_and_run(name: str, tmp_path: Path) -> None:
     try:
         host_port = docker("port", container, str(port)).splitlines()[0].rsplit(":", 1)[1]
         body = await asyncio.to_thread(fetch, f"http://127.0.0.1:{host_port}/", time.time() + 90)
-        assert f"ok-{name.split('-')[0]}" in body
+        expected = {
+            "node-express": "ok-node", "node-static-build": "ok-node-static", "python-fastapi": "ok-python",
+            "go-stdlib": "ok-go", "static": "ok-static", "dockerfile": "ok-docker",
+        }[name]  # fmt: skip
+        assert expected in body
         if name == "python-fastapi":
             leaked = subprocess.run(
                 ["docker", "exec", container, "cat", "/app/.env"], capture_output=True, check=False
