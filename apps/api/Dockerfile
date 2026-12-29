@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Build stage: resolve and install dependencies with uv into /app/.venv.
-FROM ghcr.io/astral-sh/uv:0.13-python3.13-trixie-slim AS build
+FROM ghcr.io/astral-sh/uv:0.14-python3.13-trixie-slim AS build
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
@@ -11,6 +11,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable
 
 # Runtime stage: no build tools, non-root user.
+# Must match the Python version of the build stage: the virtualenv is copied as-is.
 FROM python:3.13-slim-trixie AS runtime
 # FORWARDED_ALLOW_IPS: which peers uvicorn trusts for X-Forwarded-For (override per deployment).
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" \
