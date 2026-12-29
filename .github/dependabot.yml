@@ -9,6 +9,12 @@ updates:
   - package-ecosystem: npm
     directory: /apps/web
     schedule: { interval: weekly }
+    ignore:
+      # typescript-eslint does not support TypeScript 7 yet
+      # (https://github.com/typescript-eslint/typescript-eslint/issues/10940). Remove this rule
+      # once it does, and upgrade TypeScript and typescript-eslint together.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       web-minor:
         update-types: [minor, patch]
