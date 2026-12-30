@@ -6,7 +6,7 @@ Session credentials exist only inside ``verify`` and are never logged or returne
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import boto3
 from botocore.config import Config
@@ -16,6 +16,7 @@ from nimbora.core.config import Settings
 from nimbora.modules.providers.aws.templates import account_of
 
 if TYPE_CHECKING:
+    from mypy_boto3_iam import IAMClient
     from mypy_boto3_s3 import S3Client
     from mypy_boto3_sts import STSClient
 
@@ -38,6 +39,7 @@ class Verified:
     account_id: str
     assumed_arn: str
     state_bucket_ok: bool  # the 4b+ template's state bucket exists and the role can list it
+    execution_role_ok: bool  # the 4c+ template's ECS task execution role exists
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +86,30 @@ def _s3(settings: Settings, region: str, creds: SessionCredentials) -> S3Client:
         aws_secret_access_key=creds.secret_access_key,
         aws_session_token=creds.session_token,
     )
+
+
+def client(settings: Settings, service: str, region: str, creds: SessionCredentials) -> Any:
+    """A boto3 client for one job's session (the endpoint override applies to every service)."""
+    return boto3.session.Session().client(
+        service,  # type: ignore[call-overload]
+        region_name=region,
+        endpoint_url=settings.aws_endpoint_url,
+        config=Config(
+            connect_timeout=5, read_timeout=30, retries={"max_attempts": 5, "mode": "standard"}
+        ),
+        aws_access_key_id=creds.access_key_id,
+        aws_secret_access_key=creds.secret_access_key,
+        aws_session_token=creds.session_token,
+    )
+
+
+def _execution_role_exists(settings: Settings, creds: SessionCredentials, name: str) -> bool:
+    iam: IAMClient = client(settings, "iam", "us-east-1", creds)
+    try:
+        iam.get_role(RoleName=name)
+    except (ClientError, BotoCoreError):
+        return False
+    return True
 
 
 def _bucket_reachable(
@@ -133,6 +159,7 @@ def verify(
     external_id: str,
     session_name: str,
     state_bucket: str,
+    execution_role: str,
     region: str,
 ) -> Verified:
     expected_account = account_of(role_arn)
@@ -164,12 +191,9 @@ def verify(
         identity = session.get_caller_identity()
     except (ClientError, BotoCoreError) as exc:
         raise TransientError("GetCallerIdentity failed") from exc
-    bucket_ok = _bucket_reachable(
-        settings,
-        SessionCredentials(creds["AccessKeyId"], creds["SecretAccessKey"], creds["SessionToken"]),
-        state_bucket,
-        region,
-    )
+    job = SessionCredentials(creds["AccessKeyId"], creds["SecretAccessKey"], creds["SessionToken"])
+    bucket_ok = _bucket_reachable(settings, job, state_bucket, region)
+    role_ok = bucket_ok and _execution_role_exists(settings, job, execution_role)
     del creds, session
     if identity.get("Account") != expected_account:
         raise VerificationError(
@@ -189,6 +213,7 @@ def verify(
                 account_id=expected_account,
                 assumed_arn=str(identity.get("Arn")),
                 state_bucket_ok=bucket_ok,
+                execution_role_ok=role_ok,
             )
         raise TransientError(f"STS error {_code(exc) or 'unknown'}") from exc
     except BotoCoreError as exc:

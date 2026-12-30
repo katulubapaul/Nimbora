@@ -13,17 +13,25 @@ from typing import Any
 ROLE_ARN = re.compile(
     r"^arn:aws:iam::(?P<account>[0-9]{12}):role/(?:[A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$"
 )
-TEMPLATE_VERSIONS = ("4a-1", "4b-1")  # oldest first
+# Bump when the role's permissions change; verification records which version a role has.
+TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1")  # oldest first
 INFRA_MIN_VERSION = "4b-1"  # roles older than this cannot run OpenTofu plans
+ECS_MIN_VERSION = "4c-1"  # roles older than this cannot run apps on ECS
 TEMPLATE_VERSION = TEMPLATE_VERSIONS[-1]
 
 
-def supports_infra(version: str | None) -> bool:
+def _at_least(version: str | None, minimum: str) -> bool:
     if version not in TEMPLATE_VERSIONS:
         return False
-    return TEMPLATE_VERSIONS.index(version) >= TEMPLATE_VERSIONS.index(
-        INFRA_MIN_VERSION
-    )  # bump when the role's permissions change (later increments)
+    return TEMPLATE_VERSIONS.index(version) >= TEMPLATE_VERSIONS.index(minimum)
+
+
+def supports_infra(version: str | None) -> bool:
+    return _at_least(version, INFRA_MIN_VERSION)
+
+
+def supports_ecs(version: str | None) -> bool:
+    return _at_least(version, ECS_MIN_VERSION)
 
 
 MANAGED_TAG = {"aws:ResourceTag/managed-by": "nimbora"}
@@ -36,6 +44,7 @@ _EC2_CREATE = [
     "ec2:CreateSubnet",
     "ec2:CreateInternetGateway",
     "ec2:CreateRouteTable",
+    "ec2:CreateSecurityGroup",
 ]
 _EC2_MANAGE = [
     "ec2:DeleteVpc",
@@ -53,7 +62,27 @@ _EC2_MANAGE = [
     "ec2:DeleteRouteTable",
     "ec2:CreateTags",
     "ec2:DeleteTags",
+    "ec2:AuthorizeSecurityGroupIngress",
+    "ec2:AuthorizeSecurityGroupEgress",
+    "ec2:RevokeSecurityGroupIngress",
+    "ec2:RevokeSecurityGroupEgress",
+    "ec2:ModifySecurityGroupRules",
+    "ec2:UpdateSecurityGroupRuleDescriptionsIngress",
+    "ec2:UpdateSecurityGroupRuleDescriptionsEgress",
+    "ec2:DeleteSecurityGroup",
 ]
+
+
+def execution_role_name(connection_id: uuid.UUID) -> str:
+    return f"NimboraTaskExecution-{connection_id.hex[:12]}"
+
+
+def execution_role_arn(account_id: str, connection_id: uuid.UUID) -> str:
+    return f"arn:aws:iam::{account_id}:role/{execution_role_name(connection_id)}"
+
+
+def _arn(service: str, resource: str, region: str = "*") -> dict[str, Any]:
+    return {"Fn::Sub": f"arn:${{AWS::Partition}}:{service}:{region}:${{AWS::AccountId}}:{resource}"}
 
 
 def account_of(role_arn: str) -> str:
@@ -117,6 +146,15 @@ def _network_policy() -> dict[str, Any]:
                     "Condition": {"StringEquals": {"ec2:CreateAction": _EC2_CREATE}},
                 },
                 {
+                    # Creating a subnet, route table, or security group also authorizes against
+                    # the parent VPC: allow that only for VPCs Nimbora manages.
+                    "Sid": "CreateInTaggedParent",
+                    "Effect": "Allow",
+                    "Action": _EC2_CREATE,
+                    "Resource": "*",
+                    "Condition": {"StringEquals": MANAGED_TAG},
+                },
+                {
                     "Sid": "ManageTagged",
                     "Effect": "Allow",
                     "Action": _EC2_MANAGE,
@@ -124,6 +162,140 @@ def _network_policy() -> dict[str, Any]:
                     "Condition": {"StringEquals": MANAGED_TAG},
                 },
             ],
+        },
+    }
+
+
+def _apps_policy(connection_id: uuid.UUID) -> dict[str, Any]:
+    """Phase 4c: ECR, ECS, load balancers, and logs, limited to Nimbora's names (nimbora-*)."""
+    execution_role = {"Fn::GetAtt": ["TaskExecutionRole", "Arn"]}
+    return {
+        "PolicyName": "nimbora-apps",
+        "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Sid": "Read",
+                    "Effect": "Allow",
+                    "Action": [
+                        "elasticloadbalancing:Describe*",
+                        "ecs:Describe*",
+                        "ecs:List*",
+                        "ecs:RegisterTaskDefinition",
+                        "ecs:DeregisterTaskDefinition",
+                        "ecr:GetAuthorizationToken",
+                        "logs:DescribeLogGroups",
+                    ],
+                    "Resource": "*",
+                },
+                {
+                    "Sid": "LoadBalancers",
+                    "Effect": "Allow",
+                    "Action": ["elasticloadbalancing:*"],
+                    "Resource": [
+                        _arn("elasticloadbalancing", "loadbalancer/app/nimbora-*"),
+                        _arn("elasticloadbalancing", "targetgroup/nimbora-*"),
+                        _arn("elasticloadbalancing", "listener/app/nimbora-*"),
+                        _arn("elasticloadbalancing", "listener-rule/app/nimbora-*"),
+                    ],
+                },
+                {
+                    "Sid": "Ecs",
+                    "Effect": "Allow",
+                    "Action": ["ecs:*"],
+                    "Resource": [
+                        _arn("ecs", "cluster/nimbora-*"),
+                        _arn("ecs", "service/nimbora-*"),
+                        _arn("ecs", "task/nimbora-*"),
+                        _arn("ecs", "task-definition/nimbora-*"),
+                    ],
+                },
+                {
+                    "Sid": "Images",
+                    "Effect": "Allow",
+                    "Action": ["ecr:*"],
+                    "Resource": _arn("ecr", "repository/nimbora/*"),
+                },
+                {
+                    "Sid": "Logs",
+                    "Effect": "Allow",
+                    "Action": ["logs:*"],
+                    "Resource": [
+                        _arn("logs", "log-group:/nimbora/*"),
+                        _arn("logs", "log-group:/nimbora/*:*"),
+                    ],
+                },
+                {
+                    "Sid": "PassExecutionRole",
+                    "Effect": "Allow",
+                    "Action": ["iam:PassRole"],
+                    "Resource": execution_role,
+                    "Condition": {
+                        "StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}
+                    },
+                },
+                {
+                    # Lets verification confirm this template version is deployed.
+                    "Sid": "SeeExecutionRole",
+                    "Effect": "Allow",
+                    "Action": ["iam:GetRole"],
+                    "Resource": execution_role,
+                },
+            ],
+        },
+    }
+
+
+def _task_execution_role(connection_id: uuid.UUID) -> dict[str, Any]:
+    """Used by ECS to pull Nimbora's images and write logs; apps get no AWS permissions."""
+    return {
+        "Type": "AWS::IAM::Role",
+        "Properties": {
+            "RoleName": execution_role_name(connection_id),
+            "Description": "ECS task execution role for apps deployed by Nimbora.",
+            "AssumeRolePolicyDocument": {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Principal": {"Service": "ecs-tasks.amazonaws.com"},
+                        "Action": "sts:AssumeRole",
+                        "Condition": {
+                            "StringEquals": {"aws:SourceAccount": {"Ref": "AWS::AccountId"}}
+                        },
+                    }
+                ],
+            },
+            "Policies": [
+                {
+                    "PolicyName": "nimbora-task-execution",
+                    "PolicyDocument": {
+                        "Version": "2012-10-17",
+                        "Statement": [
+                            {
+                                "Effect": "Allow",
+                                "Action": ["ecr:GetAuthorizationToken"],
+                                "Resource": "*",
+                            },
+                            {
+                                "Effect": "Allow",
+                                "Action": [
+                                    "ecr:BatchGetImage",
+                                    "ecr:GetDownloadUrlForLayer",
+                                    "ecr:BatchCheckLayerAvailability",
+                                ],
+                                "Resource": _arn("ecr", "repository/nimbora/*"),
+                            },
+                            {
+                                "Effect": "Allow",
+                                "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+                                "Resource": _arn("logs", "log-group:/nimbora/*:*"),
+                            },
+                        ],
+                    },
+                }
+            ],
+            "Tags": [{"Key": "managed-by", "Value": "nimbora"}],
         },
     }
 
@@ -146,13 +318,14 @@ def trust_policy(principal_arn: str, external_id: str) -> dict[str, Any]:
 def cloudformation_template(
     principal_arn: str, external_id: str, connection_id: uuid.UUID
 ) -> dict[str, Any]:
-    """The role Nimbora assumes, plus the bucket that holds OpenTofu state (Phase 4b)."""
+    """The role Nimbora assumes, the bucket that holds OpenTofu state (4b), and the ECS task
+    execution role for deployed apps (4c)."""
     bucket_arn = {"Fn::GetAtt": ["StateBucket", "Arn"]}
     return {
         "AWSTemplateFormatVersion": "2010-09-09",
         "Description": (
             f"Lets Nimbora assume a role in this account (template {TEMPLATE_VERSION}): "
-            "OpenTofu state bucket and network management for resources tagged managed-by=nimbora."
+            "OpenTofu state, networks tagged managed-by=nimbora, and apps on ECS named nimbora-*."
         ),
         "Resources": {
             "StateBucket": {
@@ -202,6 +375,7 @@ def cloudformation_template(
                     },
                 },
             },
+            "TaskExecutionRole": _task_execution_role(connection_id),
             "NimboraAccessRole": {
                 "Type": "AWS::IAM::Role",
                 "Properties": {
@@ -209,7 +383,11 @@ def cloudformation_template(
                     "Description": "Assumed by Nimbora with an external ID.",
                     "MaxSessionDuration": 3600,
                     "AssumeRolePolicyDocument": trust_policy(principal_arn, external_id),
-                    "Policies": [_state_policy(bucket_arn), _network_policy()],
+                    "Policies": [
+                        _state_policy(bucket_arn),
+                        _network_policy(),
+                        _apps_policy(connection_id),
+                    ],
                     "Tags": [
                         {"Key": "managed-by", "Value": "nimbora"},
                         {"Key": "nimbora-template", "Value": TEMPLATE_VERSION},
@@ -223,6 +401,7 @@ def cloudformation_template(
                 "Value": {"Fn::GetAtt": ["NimboraAccessRole", "Arn"]},
             },
             "StateBucket": {"Value": {"Ref": "StateBucket"}},
+            "TaskExecutionRoleArn": {"Value": {"Fn::GetAtt": ["TaskExecutionRole", "Arn"]}},
         },
     }
 

@@ -58,7 +58,8 @@ Temporal dev server (downloaded automatically; set `NIMBORA_TEST_TEMPORAL_CLI` t
 exercised by the Compose smoke test in CI. Infrastructure tests run the real OpenTofu binary
 against moto: set `NIMBORA_TEST_TOFU` (path to `tofu`) and `NIMBORA_TEST_TOFU_MIRROR` (a mirror
 made with `tofu providers mirror` in the module directory); optionally
-`NIMBORA_TEST_TOFU_PLUGIN_CACHE` to avoid unpacking the provider for every test. The database URL
+`NIMBORA_TEST_TOFU_PLUGIN_CACHE` to avoid unpacking the provider for every test. ECS deployment
+tests also need `NIMBORA_TEST_REGISTRY` (the `registry` binary from distribution 3.1.5). The database URL
 must be a superuser or owner: the suite creates a throwaway database, migrates it, and runs the
 API as a separate `NOSUPERUSER NOBYPASSRLS` role so row-level security is actually tested.
 
@@ -104,6 +105,7 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `AWS_PRINCIPAL_ARN` / `AWS_STS_REGION` / `AWS_ENDPOINT_URL` | unset / `us-east-1` / unset | Nimbora's own AWS role or user (trusted by customer roles). Unset: AWS is off. The endpoint override (all AWS services) is for emulators and must use `https://` in production. Worker AWS credentials come from the standard AWS chain; see `docs/integrations/aws.md`. |
 | `TOFU_PATH` / `TOFU_MIRROR_DIR` / `TOFU_PLUGIN_CACHE_DIR` / `INFRA_WORK_DIR` | `tofu` / `/opt/nimbora/tofu-mirror` / `var/tofu-plugin-cache` / `var/infra-work` | Worker only; set in the worker image. The mirror is made with `tofu providers mirror` from `src/nimbora/modules/infra/tofu_modules/aws_network`. |
 | `INFRA_TIMEOUT_SECONDS` / `INFRA_LOG_MAX_BYTES` | `1800` / 1 MiB | Per OpenTofu run. |
+| `ECS_ROLLOUT_TIMEOUT_SECONDS` / `ECS_POLL_SECONDS` / `IMAGE_COPY_MAX_BYTES` | `1200` / `10` / 10 GiB | Worker only. How long a deployment waits for ECS, and the largest image it copies to ECR. |
 | `PUBLIC_WEB_URL` | unset (`http://localhost:3000` in Compose) | Web app URL for GitHub sign-in redirects; `https://` in production. Unset: GitHub sign-in is off. |
 | `SIGNUP_ENABLED` | `true` | When `false`, only the first user or invited people can sign up. |
 | `SESSION_IDLE_DAYS` / `SESSION_ABSOLUTE_DAYS` | `7` / `30` | |

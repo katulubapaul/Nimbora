@@ -10,6 +10,8 @@ from temporalio.exceptions import ActivityError, ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     from nimbora.modules.deployments.workflow_types import (
+        ACT_AWS_DEPLOY,
+        ACT_AWS_WAIT,
         ACT_FAIL,
         ACT_FINISH,
         ACT_PREPARE,
@@ -18,7 +20,9 @@ with workflow.unsafe.imports_passed_through():
         ACT_ROUTE,
         ACT_START,
         ACT_TEARDOWN,
+        TARGET_AWS,
         USER_FACING_ERROR,
+        AwsStarted,
         ContainerRef,
         DeployInput,
         Failure,
@@ -44,9 +48,15 @@ class DeployReleaseWorkflow:
     async def run(self, inp: DeployInput) -> str:
         started: Started | None = None
         try:
-            await workflow.execute_activity(
-                ACT_PREPARE, inp, start_to_close_timeout=_SHORT, retry_policy=_RETRY
-            )
+            target: str = await workflow.execute_activity(
+                ACT_PREPARE, inp, result_type=str, start_to_close_timeout=_SHORT,
+                retry_policy=_RETRY,
+            )  # fmt: skip
+        except ActivityError as err:
+            return await self._fail(inp, err)
+        if target == TARGET_AWS:
+            return await self._aws(inp)
+        try:
             started = await workflow.execute_activity(
                 ACT_START,
                 inp,
@@ -89,6 +99,45 @@ class DeployReleaseWorkflow:
             start_to_close_timeout=_SHORT,
             retry_policy=RetryPolicy(maximum_attempts=10),
         )
+        return "succeeded"
+
+    async def _fail(self, inp: DeployInput, err: ActivityError) -> str:
+        await workflow.execute_activity(
+            ACT_FAIL,
+            Failure(inp.deployment_id, inp.org_id, _message(err)),
+            start_to_close_timeout=_SHORT,
+            retry_policy=RetryPolicy(maximum_attempts=5),
+        )
+        return "failed"
+
+    async def _aws(self, inp: DeployInput) -> str:
+        """ECS rolls out the new task definition; on failure its circuit breaker rolls back, so
+        the previous release keeps serving without Nimbora touching it."""
+        try:
+            started = await workflow.execute_activity(
+                ACT_AWS_DEPLOY,
+                inp,
+                result_type=AwsStarted,
+                start_to_close_timeout=timedelta(minutes=30),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(
+                    maximum_attempts=2, non_retryable_error_types=[USER_FACING_ERROR]
+                ),
+            )
+            ref = ContainerRef(inp.deployment_id, inp.org_id, started.task_definition, started.url)
+            await workflow.execute_activity(
+                ACT_AWS_WAIT,
+                ref,
+                start_to_close_timeout=timedelta(minutes=65),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=1),
+            )
+        except ActivityError as err:
+            return await self._fail(inp, err)
+        await workflow.execute_activity(
+            ACT_FINISH, ref, start_to_close_timeout=_SHORT,
+            retry_policy=RetryPolicy(maximum_attempts=10),
+        )  # fmt: skip
         return "succeeded"
 
 

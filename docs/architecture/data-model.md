@@ -158,6 +158,10 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   One open plan per stack (partial unique index). The approval lives on the plan; the generic
   `proposals` table below arrives with AI agents.
 - `cloud_connections.template_version` (migration `0007`).
+- Migration `0008` (Phase 4c): `infra_stacks.kind` adds `service`; new `label` (stack name
+  suffix), `environment_id` (RESTRICT, service stacks only), `listener_port` (10001–10999).
+  Partial unique indexes: one network per connection and region, one service stack per
+  environment, one listener port per load balancer.
 - `proposals`: `org_id`, `kind`, `payload jsonb`, `risk` (`low`|`medium`|`high`|`critical`),
   `created_by_type` (`user`|`agent`), `created_by_id`, `status`, `expires_at`.
 - `approvals`: `org_id`, `proposal_id`, `approver_id`, `decision`, `comment`, `created_at`.

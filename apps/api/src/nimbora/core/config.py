@@ -139,6 +139,10 @@ class Settings(BaseSettings):
     infra_work_dir: Path = Path("var/infra-work")
     infra_timeout_seconds: int = Field(default=1800, ge=60, le=7200)
     infra_log_max_bytes: int = Field(default=1024 * 1024, ge=16 * 1024, le=32 * 1024 * 1024)
+    # Apps on ECS (Phase 4c, worker only).
+    ecs_rollout_timeout_seconds: int = Field(default=1200, ge=60, le=3600)
+    ecs_poll_seconds: float = Field(default=10.0, ge=0.1, le=60)
+    image_copy_max_bytes: int = Field(default=10 * 1024**3, ge=1024**2)  # per image
 
     signup_enabled: bool = True
     session_idle_days: int = Field(default=7, ge=1, le=90)

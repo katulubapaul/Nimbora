@@ -53,6 +53,10 @@ Trust policies name a role ARN. If your worker runs with that role's sessions (i
    - create VPCs, subnets, internet gateways, and route tables only when tagged
      `managed-by=nimbora`, and change or delete only resources carrying that tag.
 
+   Template `4c-1` adds an ECS task execution role (it can only pull images from `nimbora/*`
+   repositories and write to `/nimbora/*` log groups) and lets Nimbora's role manage load
+   balancers, ECS, ECR, and logs named `nimbora-*`, plus security groups in its networks.
+
    Later increments add permissions in new template versions. To update, run the same
    `aws cloudformation deploy` command with the new template, then verify again.
 3. Paste the role ARN and choose **Verify connection**.
@@ -77,6 +81,23 @@ The network has two public and two private subnets across two availability zones
 gateway, and route tables. There is **no NAT gateway**, so there are no hourly charges for an
 idle network. Removing the connection is refused while a network exists.
 
+## 4. Apps on ECS (Phase 4c)
+
+Plan the network with **Load balancer for apps** (one internet-facing ALB and an ECS cluster
+per network, about $16 per month for the load balancer). Then, on an environment, choose **Run
+on AWS instead**: Nimbora plans an image repository, a log group, a listener port on the load
+balancer, and an ECS service for that environment. After approval, deployments of the
+environment go to ECS:
+
+1. the worker copies the release image from Nimbora's registry into ECR (same digest);
+2. it registers a task definition (0.25 vCPU, 512 MiB, the image pinned by digest);
+3. it updates the service and waits for ECS's rollout. If the new tasks fail, ECS's circuit
+   breaker rolls back and the previous release keeps serving.
+
+The app is reachable at `http://<load balancer DNS name>:<port>/`. It is **plain HTTP** until
+custom domains with HTTPS arrive in Phase 5. Tasks run in public subnets with public IPs (there
+is no NAT gateway) and accept traffic only from the load balancer.
+
 ## Manual verification checklist (real AWS)
 
 1. With `NIMBORA_AWS_PRINCIPAL_ARN` set and worker credentials in place, the Cloud page offers
@@ -96,3 +117,11 @@ idle network. Removing the connection is refused while a network exists.
 10. Trying to delete an untagged VPC with the role (for example with the AWS CLI and the role's
     session) is denied.
 11. **Destroy** removes all 12 resources; the state bucket remains.
+12. After updating to template `4c-1` and verifying again, plan a network with the load balancer
+    option; the ALB appears and is reachable on no port yet.
+13. **Run on AWS instead** on an environment, approve, and deploy a build: the image appears in
+    ECR under `nimbora/…` with tag `r1`, the ECS service reaches one running task, and the URL
+    answers.
+14. Deploy a build whose app exits at startup: the deployment fails, ECS rolls back, and the URL
+    still serves the previous release.
+15. The task has no task role, and its security group admits only the load balancer.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import timedelta
 
 import anyio
@@ -33,11 +34,13 @@ from nimbora.modules.infra.schemas import (
     NetworkPlanIn,
     PlanLogOut,
     PlanOut,
+    ServicePlanIn,
     StackOut,
 )
 from nimbora.modules.infra.workflow_types import PlanRef
 from nimbora.modules.orgs import service as orgs
 from nimbora.modules.orgs.schemas import OrgContext
+from nimbora.modules.projects import service as projects
 from nimbora.modules.providers import service as providers
 
 _log = get_logger("nimbora.infra")
@@ -50,8 +53,27 @@ class InfraConfirmError(NimboraError):
     title = "Confirmation required"
 
 
+LISTENER_PORTS = range(10001, 11000)
+
+
 def stack_name(stack: InfraStack) -> str:
-    return f"{stack.kind}-{stack.region}"
+    return f"{stack.kind}-{stack.label}"
+
+
+@dataclass(frozen=True, slots=True)
+class AwsTarget:
+    """What deployments need to run a release on ECS (from the stacks' outputs)."""
+
+    connection: providers.InfraConnection
+    region: str
+    repository_name: str
+    repository_url: str
+    log_group: str
+    cluster_arn: str
+    service_name: str
+    task_family: str
+    target_group_arn: str
+    url: str
 
 
 def plan_key(org_id: uuid.UUID, plan_id: uuid.UUID) -> str:
@@ -67,6 +89,7 @@ def _stack_out(stack: InfraStack, open_plan_id: uuid.UUID | None) -> StackOut:
         {
             "id": stack.id, "name": stack_name(stack), "connection_id": stack.connection_id,
             "kind": stack.kind, "region": stack.region, "status": stack.status,
+            "environment_id": stack.environment_id, "listener_port": stack.listener_port,
             "spec": stack.spec or {}, "outputs": stack.outputs or {},
             "last_applied_at": stack.last_applied_at, "open_plan_id": open_plan_id,
             "created_at": stack.created_at,
@@ -257,7 +280,7 @@ async def request_network_plan(
         stack_id = uuid7()
         stack = InfraStack(
             id=stack_id, org_id=ctx.org_id, connection_id=conn.id, kind="network",
-            region=body.region, status="empty", spec={}, outputs={},
+            region=body.region, label=body.region, status="empty", spec={}, outputs={},
             state_key=f"nimbora/{stack_id}/network.tfstate",
         )  # fmt: skip
         db.add(stack)
@@ -266,9 +289,170 @@ async def request_network_plan(
         except IntegrityError as exc:
             await db.rollback()
             raise ConflictError("Another request is creating this network. Try again.") from exc
-    return await _new_plan(
-        db, ctx, stack, "apply", {"cidr_block": body.cidr_block}, meta=meta, temporal=temporal
+    if not body.load_balancer and stack.status == "ready" and await _live_services(db, stack):
+        raise ConflictError("Apps run behind this network's load balancer. Destroy them first.")
+    spec = {"cidr_block": body.cidr_block, "load_balancer": body.load_balancer}
+    return await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
+
+
+async def _live_services(db: AsyncSession, network: InfraStack) -> int:
+    return int(
+        (
+            await db.execute(
+                select(func.count())
+                .select_from(InfraStack)
+                .where(
+                    InfraStack.org_id == network.org_id,
+                    InfraStack.connection_id == network.connection_id,
+                    InfraStack.region == network.region,
+                    InfraStack.kind == "service",
+                    InfraStack.status.in_(("ready", "failed")),
+                )
+            )
+        ).scalar_one()
     )
+
+
+async def _network(
+    db: AsyncSession, org_id: uuid.UUID, connection_id: uuid.UUID, region: str
+) -> InfraStack | None:
+    return (
+        await db.execute(
+            select(InfraStack).where(
+                InfraStack.org_id == org_id,
+                InfraStack.connection_id == connection_id,
+                InfraStack.kind == "network",
+                InfraStack.region == region,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def request_service_plan(
+    db: AsyncSession, ctx: OrgContext, body: ServicePlanIn, *, meta: RequestMeta,
+    temporal: TemporalConnection,
+) -> PlanOut:  # fmt: skip
+    """Plan the AWS resources that let an environment run on ECS behind the network's ALB."""
+    conn = await providers.connection_for_infra(db, ctx.org_id, body.connection_id, apps=True)
+    network = await _network(db, ctx.org_id, conn.id, body.region)
+    out = network.outputs if network is not None else {}
+    if network is None or network.status != "ready" or not out.get("load_balancer_arn"):
+        raise ConflictError(
+            f"Create a network with a load balancer in {body.region} first (Plan network, with "
+            "the load balancer option)."
+        )
+    project = await projects.get_project(db, ctx, body.project)
+    env = await projects.get_environment_row(db, ctx, project, body.environment)
+    label = f"{project.slug}-{env.name}"[:80]
+    stack = (
+        await db.execute(
+            select(InfraStack).where(
+                InfraStack.org_id == ctx.org_id,
+                InfraStack.kind == "service",
+                InfraStack.environment_id == env.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if stack is not None and (stack.connection_id, stack.region) != (conn.id, body.region):
+        if stack.status in ("ready", "failed"):
+            raise ConflictError(
+                f"This environment already runs in {stack.region} through another connection. "
+                "Destroy that first."
+            )
+        await db.delete(stack)
+        await db.flush()
+        stack = None
+    if stack is None:
+        used = set(
+            (
+                await db.execute(
+                    select(InfraStack.listener_port).where(
+                        InfraStack.org_id == ctx.org_id,
+                        InfraStack.connection_id == conn.id,
+                        InfraStack.region == body.region,
+                        InfraStack.kind == "service",
+                    )
+                )
+            ).scalars()
+        )
+        port = next((p for p in LISTENER_PORTS if p not in used), None)
+        if port is None:
+            raise ConflictError("This load balancer has no free listener ports.")
+        stack_id = uuid7()
+        stack = InfraStack(
+            id=stack_id, org_id=ctx.org_id, connection_id=conn.id, kind="service",
+            region=body.region, label=label, environment_id=env.id, listener_port=port,
+            status="empty", spec={}, outputs={}, state_key=f"nimbora/{stack_id}/service.tfstate",
+        )  # fmt: skip
+        db.add(stack)
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            await db.rollback()
+            raise ConflictError("Another request is setting this up. Try again.") from exc
+    spec = {
+        "environment_id": env.id.hex, "label": label, "listener_port": stack.listener_port,
+        "vpc_id": out["vpc_id"], "public_subnet_ids": out["public_subnet_ids"],
+        "load_balancer_arn": out["load_balancer_arn"],
+        "load_balancer_security_group_id": out["load_balancer_security_group_id"],
+        "cluster_arn": out["cluster_arn"], "execution_role_arn": conn.execution_role_arn,
+    }  # fmt: skip
+    return await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
+
+
+async def aws_target_for(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> AwsTarget | None:
+    """The environment's ECS target if it runs on AWS (a service stack exists), else None.
+
+    Raises ConflictError if the environment is set up for AWS but cannot be deployed to now.
+    """
+    stack = (
+        await db.execute(
+            select(InfraStack).where(
+                InfraStack.org_id == org_id,
+                InfraStack.kind == "service",
+                InfraStack.environment_id == environment_id,
+                InfraStack.status != "destroyed",
+            )
+        )
+    ).scalar_one_or_none()
+    if stack is None:
+        return None
+    out = stack.outputs or {}
+    if stack.status != "ready" or not out.get("service_name"):
+        raise ConflictError(
+            "This environment's AWS resources are not ready. Finish their plan first."
+        )
+    network = await _network(db, org_id, stack.connection_id, stack.region)
+    dns = (network.outputs or {}).get("load_balancer_dns_name") if network else None
+    conn = await providers.connection_for_infra(db, org_id, stack.connection_id, apps=True)
+    return AwsTarget(
+        connection=conn, region=stack.region, repository_name=str(out["repository_name"]),
+        repository_url=str(out["repository_url"]), log_group=str(out["log_group"]),
+        cluster_arn=str(stack.spec["cluster_arn"]), service_name=str(out["service_name"]),
+        task_family=str(out["task_family"]), target_group_arn=str(out["target_group_arn"]),
+        url=f"http://{dns}:{stack.listener_port}/" if dns else "",
+    )  # fmt: skip
+
+
+async def environment_target(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> tuple[str, str | None, uuid.UUID | None]:
+    """(kind, region, stack_id) for status pages: ("aws", region, id) or ("local", None, None)."""
+    stack = (
+        await db.execute(
+            select(InfraStack).where(
+                InfraStack.org_id == org_id,
+                InfraStack.kind == "service",
+                InfraStack.environment_id == environment_id,
+                InfraStack.status != "destroyed",
+            )
+        )
+    ).scalar_one_or_none()
+    if stack is None:
+        return "local", None, None
+    return "aws", stack.region, stack.id
 
 
 async def request_destroy_plan(
@@ -280,6 +464,8 @@ async def request_destroy_plan(
         raise InfraConfirmError(f"Type {stack_name(stack)} to confirm destroying this stack.")
     if stack.status in ("empty", "destroyed"):
         raise ConflictError("Nothing to destroy: this stack has no applied resources.")
+    if stack.kind == "network" and await _live_services(db, stack):
+        raise ConflictError("Apps still run in this network. Destroy their AWS resources first.")
     await providers.connection_for_infra(db, ctx.org_id, stack.connection_id)
     return await _new_plan(
         db, ctx, stack, "destroy", dict(stack.spec), meta=meta, temporal=temporal
@@ -311,7 +497,9 @@ async def decide(
             )
         self_approved = True
     if approve:
-        await providers.connection_for_infra(db, ctx.org_id, stack.connection_id)
+        await providers.connection_for_infra(
+            db, ctx.org_id, stack.connection_id, apps=stack.kind == "service"
+        )
         await temporal.client()
     plan.status = "applying" if approve else "rejected"
     plan.decided_by_user_id, plan.decided_at, plan.self_approved = (
@@ -389,5 +577,31 @@ async def _on_connection_deleting(db: AsyncSession, payload: events.ConnectionDe
     await db.flush()
 
 
+async def _on_environments_deleting(db: AsyncSession, payload: events.ResourceDeleting) -> None:
+    if not payload.environment_ids:
+        return
+    stacks = list(
+        (
+            await db.execute(
+                select(InfraStack).where(
+                    InfraStack.org_id == payload.org_id,
+                    InfraStack.kind == "service",
+                    InfraStack.environment_id.in_(payload.environment_ids),
+                )
+            )
+        ).scalars()
+    )
+    if any(s.status in ("ready", "failed") for s in stacks):
+        raise ConflictError(
+            "This environment runs on AWS. Destroy its AWS resources (on the connection page) "
+            "first."
+        )
+    for stack in stacks:
+        await db.delete(stack)
+    await db.flush()
+
+
 def configure_events() -> None:
     events.subscribe("cloud_connection.deleting", _on_connection_deleting)
+    events.subscribe("environment.deleting", _on_environments_deleting)
+    events.subscribe("project.deleting", _on_environments_deleting)

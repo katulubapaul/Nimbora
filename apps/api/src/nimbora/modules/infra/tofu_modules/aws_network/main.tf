@@ -61,3 +61,52 @@ resource "aws_route_table_association" "private" {
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private.id
 }
+
+# --- Apps (optional): one internet-facing ALB per network, one listener port per environment ---
+
+locals {
+  short = substr(var.stack_id, 0, 12)
+}
+
+resource "aws_security_group" "alb" {
+  count       = var.load_balancer ? 1 : 0
+  name        = "nimbora-alb-${local.short}"
+  description = "Nimbora load balancer: app ports from anywhere, traffic only into the VPC."
+  vpc_id      = aws_vpc.main.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_apps" {
+  count             = var.load_balancer ? 1 : 0
+  security_group_id = aws_security_group.alb[0].id
+  description       = "App listener ports (one per environment)"
+  ip_protocol       = "tcp"
+  from_port         = 10001
+  to_port           = 10999
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "alb_to_vpc" {
+  count             = var.load_balancer ? 1 : 0
+  security_group_id = aws_security_group.alb[0].id
+  description       = "To app tasks inside the VPC only"
+  ip_protocol       = "tcp"
+  from_port         = 1
+  to_port           = 65535
+  cidr_ipv4         = var.cidr_block
+}
+
+resource "aws_lb" "apps" {
+  count                      = var.load_balancer ? 1 : 0
+  name                       = "nimbora-${local.short}"
+  load_balancer_type         = "application"
+  internal                   = false
+  subnets                    = aws_subnet.public[*].id
+  security_groups            = [aws_security_group.alb[0].id]
+  drop_invalid_header_fields = true
+  idle_timeout               = 60
+}
+
+resource "aws_ecs_cluster" "apps" {
+  count = var.load_balancer ? 1 : 0
+  name  = "nimbora-${local.short}"
+}

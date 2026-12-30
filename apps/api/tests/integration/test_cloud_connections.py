@@ -112,10 +112,12 @@ async def test_connect_and_verify(c: C, owner_db: asyncpg.Connection) -> None:
     assert stmt["Condition"] == {"StringEquals": {"sts:ExternalId": conn["external_id"]}}
     role = setup["template"]["Resources"]["NimboraAccessRole"]["Properties"]
     assert role["AssumeRolePolicyDocument"] == setup["trust_policy"]
-    # 4b-1: state bucket access and network management only; nothing account-wide.
-    assert [p["PolicyName"] for p in role["Policies"]] == ["nimbora-state", "nimbora-network"]
+    # State bucket, tagged networks, and nimbora-* app resources only; nothing account-wide.
+    assert [p["PolicyName"] for p in role["Policies"]] == [
+        "nimbora-state", "nimbora-network", "nimbora-apps",
+    ]  # fmt: skip
     assert "ManagedPolicyArns" not in role
-    assert setup["template_version"] == "4b-1"
+    assert setup["template_version"] == "4c-1"
     assert setup["state_bucket"] is None  # known once the role ARN gives the account
     assert setup["role_name"] == role["RoleName"]
     assert "--region eu-west-1" in setup["commands"][0]

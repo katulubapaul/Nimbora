@@ -9,7 +9,7 @@ are updated. Status is updated in this file.
 | 1 | Foundation and project structure | **Implemented** (`.kiro/specs/phase-1-foundation`) |
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
-| 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **4a, 4b implemented** (`.kiro/specs/phase-4-aws`); 4c next |
+| 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **4a–4c implemented** (`.kiro/specs/phase-4-aws`); 4d next |
 | 5 | Monitoring, logs, alerts, domains/HTTPS, security scanning, secrets, cost | Not started |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
@@ -71,7 +71,12 @@ are updated. Status is updated in this file.
   in the customer account (lock file locking), one VPC per connection and region (public and
   private subnets, no NAT). Tested with real OpenTofu and the real AWS provider against moto,
   not yet against AWS.
-- **4c (next):** ECS on Fargate as a deployment target.
+- **4c (done):** environments on ECS Fargate behind a shared load balancer per network (one
+  listener port each, HTTP only for now). Deployments copy the release image into ECR by digest,
+  register a task definition, and wait for ECS's rollout; the circuit breaker rolls back failed
+  releases. Tested against moto with real OpenTofu and a real registry, not yet against AWS.
+- **4d (next):** RDS PostgreSQL, ElastiCache Redis, S3 + CloudFront for static sites, drift
+  detection.
 
 Planned for the whole phase:
 

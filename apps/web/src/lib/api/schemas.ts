@@ -327,6 +327,9 @@ export const environmentStatusSchema = z.object({
   last_deployment: deploymentSchema.nullable(),
   deployments_enabled: z.boolean(),
   reason: z.string().nullable().optional(),
+  target: z.enum(["local", "aws"]),
+  target_region: z.string().nullable(),
+  target_stack_id: z.string().nullable(),
 });
 
 export const providersSchema = z.object({ github: z.boolean() });
@@ -365,6 +368,7 @@ export const connectionSchema = z.object({
   verified_at: timestamp.nullable(),
   template_version: z.string().nullable(),
   infra_ready: z.boolean(),
+  apps_ready: z.boolean(),
   created_at: timestamp,
   updated_at: timestamp,
 });
@@ -385,8 +389,10 @@ export const stackSchema = z.object({
   id: z.string(),
   name: z.string(),
   connection_id: z.string(),
-  kind: z.literal("network"),
+  kind: z.enum(["network", "service"]),
   region: z.string(),
+  environment_id: z.string().nullable(),
+  listener_port: z.number().nullable(),
   status: z.enum(["empty", "ready", "failed", "destroyed"]),
   spec: z.record(z.string(), z.unknown()),
   outputs: z.record(z.string(), z.unknown()),

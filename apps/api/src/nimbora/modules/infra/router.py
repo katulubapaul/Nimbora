@@ -15,6 +15,7 @@ from nimbora.modules.infra.schemas import (
     NetworkPlanIn,
     PlanLogOut,
     PlanOut,
+    ServicePlanIn,
     StackOut,
 )
 from nimbora.modules.orgs.deps import InfraApprove, InfraRead, InfraWrite
@@ -49,6 +50,13 @@ async def plan_network(
     body: NetworkPlanIn, ctx: InfraWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
 ) -> PlanOut:
     return await service.request_network_plan(db, ctx, body, meta=meta, temporal=runtime.temporal)
+
+
+@router.post(f"{BASE}/service-plans", response_model=PlanOut, status_code=202)
+async def plan_service(
+    body: ServicePlanIn, ctx: InfraWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
+) -> PlanOut:
+    return await service.request_service_plan(db, ctx, body, meta=meta, temporal=runtime.temporal)
 
 
 @router.post(f"{BASE}/stacks/{{stack_id}}/destroy-plans", response_model=PlanOut, status_code=202)

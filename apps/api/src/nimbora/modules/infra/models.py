@@ -12,7 +12,6 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
-    UniqueConstraint,
     Uuid,
     false,
     text,
@@ -41,9 +40,35 @@ class InfraStack(IdMixin, TimestampMixin, Base):
 
     __tablename__ = "infra_stacks"
     __table_args__ = (
-        UniqueConstraint("connection_id", "kind", "region"),
+        # One network per connection and region; one service stack per environment; one
+        # listener port per load balancer.
+        Index(
+            "uq_infra_stacks_network",
+            "connection_id",
+            "region",
+            unique=True,
+            postgresql_where=text("kind = 'network'"),
+        ),
+        Index(
+            "uq_infra_stacks_service_env",
+            "environment_id",
+            unique=True,
+            postgresql_where=text("kind = 'service'"),
+        ),
+        Index(
+            "uq_infra_stacks_service_port",
+            "connection_id",
+            "region",
+            "listener_port",
+            unique=True,
+            postgresql_where=text("kind = 'service'"),
+        ),
         Index("ix_infra_stacks_org_id_id", "org_id", "id"),
-        CheckConstraint("kind IN ('network')", name="kind"),
+        CheckConstraint("kind IN ('network', 'service')", name="kind"),
+        CheckConstraint(
+            "(kind = 'service') = (environment_id IS NOT NULL AND listener_port IS NOT NULL)",
+            name="service_fields",
+        ),
         CheckConstraint("status IN ('empty', 'ready', 'failed', 'destroyed')", name="status"),
     )
 
@@ -56,6 +81,14 @@ class InfraStack(IdMixin, TimestampMixin, Base):
     )
     kind: Mapped[str] = mapped_column(String(20))
     region: Mapped[str] = mapped_column(String(20))
+    # Stack name suffix shown to people: the region for networks, project-environment for
+    # services ("network-eu-west-1", "service-web-production").
+    label: Mapped[str] = mapped_column(String(100))
+    # Service stacks only. RESTRICT: environments are deleted only after their stack is gone.
+    environment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("environments.id", ondelete="RESTRICT")
+    )
+    listener_port: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(20), default="empty")
     spec: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)  # last applied inputs
     outputs: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)

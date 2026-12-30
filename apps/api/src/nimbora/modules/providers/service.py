@@ -36,6 +36,7 @@ _log = get_logger("nimbora.providers")
 def _out(c: CloudConnection) -> ConnectionOut:
     out = ConnectionOut.model_validate(c)
     out.infra_ready = c.status == "verified" and templates.supports_infra(c.template_version)
+    out.apps_ready = c.status == "verified" and templates.supports_ecs(c.template_version)
     return out
 
 
@@ -50,12 +51,15 @@ class InfraConnection:
     external_id: str
     account_id: str
     state_bucket: str
+    execution_role_arn: str  # ECS task execution role (template 4c+)
+    default_region: str
 
 
 async def connection_for_infra(
-    db: AsyncSession, org_id: uuid.UUID, connection_id: uuid.UUID
+    db: AsyncSession, org_id: uuid.UUID, connection_id: uuid.UUID, *, apps: bool = False
 ) -> InfraConnection:
-    """A verified connection whose role can run infrastructure plans, or a clear error."""
+    """A verified connection whose role can run infrastructure plans (and, with ``apps``,
+    deploy apps on ECS), or a clear error."""
     c = (
         await db.execute(
             select(CloudConnection).where(
@@ -72,9 +76,16 @@ async def connection_for_infra(
             "This connection's role predates infrastructure support. Update the CloudFormation "
             "stack with the current template, then verify the connection again."
         )
+    if apps and not templates.supports_ecs(c.template_version):
+        raise ConflictError(
+            "This connection's role predates apps on AWS. Update the CloudFormation stack with "
+            "the current template, then verify the connection again."
+        )
     return InfraConnection(
         id=c.id, org_id=c.org_id, name=c.name, role_arn=c.role_arn, external_id=c.external_id,
         account_id=c.account_id, state_bucket=templates.state_bucket_name(c.account_id, c.id),
+        execution_role_arn=templates.execution_role_arn(c.account_id, c.id),
+        default_region=c.default_region,
     )  # fmt: skip
 
 
