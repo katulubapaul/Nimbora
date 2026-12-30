@@ -60,6 +60,7 @@ class InfraConnection:
     secrets_key_alias: str  # KMS alias for database passwords (template 4d+)
     databases_ready: bool
     sites_ready: bool = False
+    app_secrets_ready: bool = False  # template 5a+: secret variables on ECS
 
 
 async def connection_for_infra(
@@ -96,6 +97,7 @@ async def connection_for_infra(
         secrets_key_alias=templates.secrets_key_alias(c.id),
         databases_ready=templates.supports_databases(c.template_version),
         sites_ready=templates.supports_sites(c.template_version),
+        app_secrets_ready=templates.supports_app_secrets(c.template_version),
     )  # fmt: skip
 
 

@@ -245,5 +245,17 @@ GET    /api/v1/orgs/{org}/proposals[/{id}]
 POST   /api/v1/orgs/{org}/proposals/{id}/approve | /reject
 ```
 
+## Phase 5a (implemented): variables and secrets
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/projects/{p}/environments/{e}/variables` | `environment:read` | `{variables: [{name, secret, value, updated_at}], secrets_enabled, needed}`. `value` is `null` for secrets. `needed`: names the confirmed settings expect that are not set |
+| PUT | `/orgs/{org}/projects/{p}/environments/{e}/variables/{name}` | `variables:write` | `{value, secret?}` creates or replaces. `422` bad or reserved name, value over 32 KiB or with NUL; `409` over 200 variables or 64 KiB, or a `PG*` name while a Nimbora database is attached; `503` for secrets without `NIMBORA_SECRETS_KEY` |
+| DELETE | `/orgs/{org}/projects/{p}/environments/{e}/variables/{name}` | `variables:write` | `204`; `404` if unknown |
+
+Names match `^[A-Z_][A-Z0-9_]{0,127}$`; `PORT` and the prefixes `NIMBORA_`, `AWS_`, `ECS_` are
+reserved. Changes apply on the next deployment. The deploy agent's `POST /v1/deploy` takes an
+`env` object (validated again) and never echoes request bodies in errors.
+
 ### Phase 5–7
-Domains, secrets, alerts, scans, budgets, AI conversations, webhooks. Specified in each phase's spec.
+Domains, alerts, scans, budgets, AI conversations, webhooks. Specified in each phase's spec.

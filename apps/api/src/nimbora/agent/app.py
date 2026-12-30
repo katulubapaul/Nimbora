@@ -16,6 +16,7 @@ from typing import Annotated, Any
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -36,6 +37,8 @@ class DeployIn(BaseModel):
     deployment_id: uuid.UUID
     image: str = Field(max_length=400)
     port: int = Field(ge=1, le=65535)
+    # The app's variables, secrets included, already decrypted by the worker. Never logged.
+    env: dict[str, str] = Field(default_factory=dict, repr=False)
 
 
 class DeployOut(BaseModel):
@@ -121,6 +124,12 @@ def create_agent_app(
     async def _policy(_: Request, exc: policy.PolicyError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=422)
 
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # Say where the problem is, never echo the input: deploy bodies carry secrets.
+        where = ", ".join(".".join(str(p) for p in e.get("loc", ())) for e in exc.errors())
+        return JSONResponse({"error": f"Invalid request ({where})."}, status_code=422)
+
     @app.exception_handler(DockerError)
     async def _docker(_: Request, exc: DockerError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=502)
@@ -182,6 +191,7 @@ def create_agent_app(
     @app.post("/v1/deploy", response_model=DeployOut)
     async def deploy(body: DeployIn, st: AgentState) -> DeployOut:
         ref = policy.parse_image(st.settings, body.image, body.org_id)
+        policy.check_env(body.env)
         network = await ensure_network(st, body.org_id)
         auth = None
         if st.settings.registry_username and st.settings.registry_password:
@@ -203,6 +213,7 @@ def create_agent_app(
             container_labels=policy.labels(
                 body.org_id, body.project_id, body.environment_id, body.deployment_id
             ),
+            env=body.env,
         )
         await st.docker.create_container(name, spec)
         try:

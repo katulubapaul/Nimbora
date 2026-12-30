@@ -38,7 +38,7 @@ from nimbora.modules.infra.workflow_types import (
 )
 from nimbora.modules.orgs import service as orgs
 from nimbora.modules.providers import service as providers
-from nimbora.modules.providers.aws import sts
+from nimbora.modules.providers.aws import app_secrets, sts, templates
 
 _log = get_logger("nimbora.infra")
 _SYSTEM = Actor(type="system")
@@ -187,6 +187,27 @@ class InfraActivities:
             await db.commit()
         return status
 
+    async def _delete_app_secret(
+        self, environment_id: uuid.UUID, region: str, creds: sts.SessionCredentials,
+        log: tofu.CappedLog,
+    ) -> None:  # fmt: skip
+        """The app is gone, so its secrets go too (recoverable for a few days). Best effort: the
+        destroy already succeeded, so a failure here is reported, not raised."""
+        sm = sts.client(self.settings, "secretsmanager", region, creds)
+        try:
+            deleted = await asyncio.to_thread(
+                app_secrets.schedule_deletion, sm, environment_id=environment_id
+            )
+        except app_secrets.AppSecretsError as exc:
+            name = templates.app_secret_name(environment_id)
+            log.note(f"The app's secrets were not deleted: {exc} Delete {name} yourself.")
+            return
+        if deleted:
+            log.note(
+                f"Scheduled the app's secrets ({templates.app_secret_name(environment_id)}) for "
+                f"deletion in {app_secrets.RECOVERY_DAYS} days."
+            )
+
     @activity.defn(name=ACT_APPLY)
     async def apply(self, ref: PlanRef) -> str:
         async with self.runtime.db.sessionmaker() as db:
@@ -231,6 +252,8 @@ class InfraActivities:
                     if code != 0:
                         raise user_error("Applied, but OpenTofu could not read the outputs.")
                     outputs = {k: v.get("value") for k, v in json.loads(shown).items()}
+                elif stack.kind == "service" and stack.environment_id is not None:
+                    await self._delete_app_secret(stack.environment_id, stack.region, creds, log)
             finally:
                 log_bytes = log.close()
         async with self.runtime.db.sessionmaker() as db:

@@ -66,12 +66,27 @@ enforces what it can.
   `Permissions-Policy` minimal, `Cache-Control: no-store` on API responses.
 - Web sets a CSP appropriate for Next.js, `frame-ancestors 'none'`, and the same basic headers.
 
-## 6. Secrets management (Phase 5)
+## 6. Secrets management (Phase 5a, implemented)
 
-- Envelope encryption: AES-256-GCM data keys per org, wrapped by a KEK (AWS KMS or local key file
-  for development). Associated data binds ciphertext to `org_id` + secret ID.
-- Secrets are written to the target cloud's secret store and referenced by ARN in IaC; plaintext
-  never enters OpenTofu state.
+- Envelope encryption: AES-256-GCM with random 96-bit nonces. One data key per organization,
+  wrapped by the instance key `NIMBORA_SECRETS_KEY` (32 bytes, base64). Associated data binds
+  each ciphertext to `org_id`, `environment_id`, and the variable name, and each wrapped data
+  key to its organization, so copying ciphertext between rows or orgs fails to decrypt.
+  The data key row records which instance key wrapped it; a different key is refused with a
+  clear message instead of producing garbage. A KMS-held instance key and rotation are Phase 7.
+- Secrets are write-only: the API and UI never return their values, audit events record only
+  names, request validation errors never echo input (API and deploy agent), and the web app
+  never refills a variable's value into a form after an error.
+- Only the worker decrypts (`nimbora.modules.variables.runtime`, banned on the API side by an
+  import-linter contract), at deployment time.
+- Local Docker: the worker passes values to the deploy agent, which validates names and sizes
+  again and sets them as container environment. Anyone with root or Docker access on the host
+  can read them, as with any container environment.
+- ECS: the worker writes secrets to one Secrets Manager secret per environment
+  (`nimbora/<environment id>/app`) encrypted with the connection's KMS key, through the AWS
+  API, never through OpenTofu, so plaintext never enters state. Task definitions reference
+  exact secret versions; ECS injects the values at task start. Nimbora's role can write these
+  secrets but not read them back.
 
 ## 7. Logging and audit
 

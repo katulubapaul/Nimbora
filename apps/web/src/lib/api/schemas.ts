@@ -53,6 +53,7 @@ export const permissions = [
   "audit:read",
   "deployment:write",
   "deployment:approve",
+  "variables:write",
   "cloud:read",
   "cloud:write",
   "infra:read",
@@ -332,6 +333,18 @@ export const environmentStatusSchema = z.object({
   target_stack_id: z.string().nullable(),
 });
 
+export const variableSchema = z.object({
+  name: z.string(),
+  secret: z.boolean(),
+  value: z.string().nullable(), // always null for secrets: the API never returns them
+  updated_at: timestamp,
+});
+export const variablesSchema = z.object({
+  variables: z.array(variableSchema),
+  secrets_enabled: z.boolean(),
+  needed: z.array(z.string()),
+});
+
 export const providersSchema = z.object({ github: z.boolean() });
 export const githubStartSchema = z.object({ authorize_url: z.string().url(), state: z.string() });
 export const githubSessionSchema = sessionSchema.extend({ created: z.boolean() });
@@ -477,6 +490,7 @@ export type Detection = z.infer<typeof detectionSchema>;
 export type Build = z.infer<typeof buildSchema>;
 export type Release = z.infer<typeof releaseSchema>;
 export type Deployment = z.infer<typeof deploymentSchema>;
+export type Variable = z.infer<typeof variableSchema>;
 export type EnvironmentStatus = z.infer<typeof environmentStatusSchema>;
 export type Connection = z.infer<typeof connectionSchema>;
 export type Stack = z.infer<typeof stackSchema>;

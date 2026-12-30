@@ -11,6 +11,7 @@ from nimbora.modules.orgs import models as orgs_models
 from nimbora.modules.projects import models as projects_models
 from nimbora.modules.providers import models as providers_models
 from nimbora.modules.sources import models as sources_models
+from nimbora.modules.variables import models as variables_models
 
 __all__ = [
     "Base",
@@ -24,4 +25,5 @@ __all__ = [
     "projects_models",
     "providers_models",
     "sources_models",
+    "variables_models",
 ]

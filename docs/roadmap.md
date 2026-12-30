@@ -92,6 +92,9 @@ Planned for the whole phase:
 
 ## Phase 5: Operate
 
+- 5a (done): environment variables and write-only secrets, envelope-encrypted at rest,
+  delivered to local containers and to ECS through Secrets Manager (ECS part tested against
+  moto, not real AWS yet).
 - Logs/metrics (OpenTelemetry, Prometheus, Loki, Grafana), alerts and notifications.
 - Domains, DNS, certificates.
 - Image/dependency/IaC scanning; secrets management with envelope encryption.

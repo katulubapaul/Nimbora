@@ -50,6 +50,10 @@ every phase; each phase spec lists the threats it addresses.
 | T-43 | Elevation | Database reachable from outside the app | Private subnets, not publicly accessible, security group admits 5432 only from the environment's task security group (test fails if a CIDR rule appears), TLS required by `PGSSLMODE=require` | 4d ✓ |
 | T-44 | Info disclosure | Static site bucket readable directly or over HTTP | Public access blocked; bucket policy admits only the site's own CloudFront distribution (`AWS:SourceArn`) and denies non-TLS requests; only files under the image's web root are uploaded (never nginx config) | 4e ✓ (TLS statement checked statically; moto ignores conditions) |
 | T-45 | Tampering | Changes made in the AWS console go unnoticed | Daily refresh-only comparison of every stack, reported with resources and attributes and audited (`infra.drift_detected`); restoring needs a normal approved plan | 4e ✓ |
+| T-46 | Info disclosure | App secrets read through Nimbora | Write-only API (values never returned, not even to their author), names only in audit events, input never echoed in validation errors, envelope encryption at rest with per-org data keys and associated data; only the worker can decrypt (import-linter) | 5a ✓ |
+| T-47 | Tampering | Ciphertext moved to another variable, environment, or org to have it delivered elsewhere | AES-GCM associated data names org, environment, and variable; wrapped data keys are bound to their org; tests copy ciphertext between rows and expect failure | 5a ✓ |
+| T-48 | Elevation | A variable overrides what Nimbora sets (`PORT`, database settings) or the platform (`AWS_*`, `ECS_*`) | Reserved names refused by the API, checked again by the deploy agent, `PG*` refused while a Nimbora database is attached and deployments fail if one was set earlier | 5a ✓ |
+| T-49 | Info disclosure | App secrets on ECS exposed in the task definition or OpenTofu state | Secrets Manager secret per environment under the connection's KMS key, written by the worker through the API; task definitions hold only `valueFrom` references pinned to a version; destroying the app schedules the secret for deletion (7 days) | 5a ✓ (moto; verify on AWS) |
 | T-35 | Info disclosure | Nimbora's own AWS credentials exposed through the API | Only the worker holds them; the API's routers and services cannot import boto3 or the STS code (import-linter contract); Compose passes credentials to the worker only | 4a ✓ |
 | T-09 | Tampering | Prompt injection via repo content/logs causes agent to take harmful action | Agents cannot execute; write tools only create proposals; proposals go through policy and human approval; tool calls are authorized as invoking user | 6 |
 | T-10 | Info disclosure | Sensitive data sent to model provider | Org-level AI opt-out, secret redaction before prompt assembly, provider choice incl. self-hosted models | 6 |
@@ -61,7 +65,7 @@ every phase; each phase spec lists the threats it addresses.
 | T-16 | Info disclosure | Clickjacking, MIME sniffing, referrer leaks | Security headers on API and web (CSP, X-Frame-Options/frame-ancestors, nosniff, Referrer-Policy) | 1 |
 | T-17 | Tampering | Request ID header injection into logs | Validate inbound `X-Request-ID` against a strict pattern, otherwise replace | 1 |
 | T-18 | Elevation | SSRF via user-supplied URLs (webhooks, git URLs) | Allowlist schemes, resolve and block private/link-local ranges, egress proxy | 3, 5 |
-| T-19 | Info disclosure | KEK compromise | KEK in KMS where available; data keys per org; rotation procedure | 5 |
+| T-19 | Info disclosure | KEK compromise | Data keys per org; KEK only in API and worker environments, never in the database or logs. Residual: the KEK sits in process environment; KMS-held KEK and rotation are Phase 7 | 5a (partial), 7 |
 | T-20 | Elevation | Stolen or over-scoped API token | Org-bound tokens, scopes ∩ creator's current role, no token/owner management scopes, expiry ≤ 365 days, revocation, revoked when the member leaves | 2 ✓ |
 | T-21 | Tampering | Open redirect after sign-in (`?next=`) | Only same-site relative paths accepted | 2 ✓ |
 | T-22 | Spoofing | Installation hijacking: forged `installation_id` in the GitHub callback links someone else's repositories | Single-use state bound to user and org; GitHub must confirm via the user's OAuth token that the user can access the installation; one org per installation | 3a ✓ |
@@ -86,6 +90,8 @@ every phase; each phase spec lists the threats it addresses.
   (Phase 4) or stronger isolation.
 - A self-hosting operator with host access can read everything; Nimbora does not defend against
   its own operator. Documented clearly.
+- Losing `NIMBORA_SECRETS_KEY` makes every stored secret unreadable; operators must back it up
+  separately from the database. Anyone holding both the key and a database copy can decrypt.
 - Users who grant broader IAM permissions than the template accept the larger blast radius.
 - The model provider sees whatever context is sent after redaction; redaction is best-effort for
   unknown secret formats.

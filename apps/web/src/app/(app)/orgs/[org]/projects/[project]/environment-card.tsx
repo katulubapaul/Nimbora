@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/schemas";
 import { unwrap } from "@/lib/api/server";
 
+import { EnvironmentVariables } from "./variables-section";
 import { decideDeployment, deployBuildAction, hostSite, planPostgres, rollbackTo, runOnAws } from "../../actions";
 
 export const deploymentStatusVariant = {
@@ -202,6 +203,8 @@ export async function EnvironmentDeployments({
             ))}
         </>
       )}
+
+      <EnvironmentVariables api={api} org={org} projectSlug={projectSlug} env={env} target={status.target} />
 
       {status.target === "aws" && (
         <div className="space-y-1">

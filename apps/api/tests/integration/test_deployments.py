@@ -319,3 +319,52 @@ async def test_deployments_not_configured(
             json={"build_id": str(uuid.uuid4())},
         )
         assert r.status_code == 503
+
+
+async def test_variables_and_secrets_reach_the_container(
+    d: D, owner_db: asyncpg.Connection
+) -> None:
+    vars_url = "/orgs/acme/projects/web/environments/production/variables"
+    for name, value, secret in (("GREETING", "hello", False), ("API_KEY", "s3cret-xyz", True)):
+        r = await d.api.request(
+            "PUT", f"{vars_url}/{name}", d.owner, json={"value": value, "secret": secret}
+        )
+        assert r.status_code == 200, r.text
+    b = await build(d, "vars")
+    dep = (await deploy(d, "production", build_id=b["id"])).json()
+    assert await d.wait(f"deploy-{dep['id']}") == "succeeded"
+    env = d.docker.created_bodies[-1]["Env"]
+    assert env == ["API_KEY=s3cret-xyz", "GREETING=hello", f"PORT={APP_PORT}"]
+
+    # Changes apply on the next deployment, not to the running container.
+    await d.api.delete(f"{vars_url}/GREETING", d.owner)
+    assert d.docker.created_bodies[-1]["Env"] == env
+    dep2 = (await deploy(d, "production", build_id=b["id"])).json()
+    assert await d.wait(f"deploy-{dep2['id']}") == "succeeded"
+    assert d.docker.created_bodies[-1]["Env"] == ["API_KEY=s3cret-xyz", f"PORT={APP_PORT}"]
+
+    # The secret never lands in Nimbora's own records of the deployment.
+    rows = await owner_db.fetch("SELECT row_to_json(d)::text AS j FROM deployments d")
+    events = await owner_db.fetch("SELECT metadata::text AS m FROM audit_events")
+    assert all("s3cret-xyz" not in r["j"] for r in rows)
+    assert all("s3cret-xyz" not in e["m"] for e in events)
+
+
+async def test_undecryptable_secrets_fail_the_deployment_clearly(
+    d: D, owner_db: asyncpg.Connection
+) -> None:
+    vars_url = "/orgs/acme/projects/web/environments/production/variables"
+    await d.api.request(
+        "PUT", f"{vars_url}/API_KEY", d.owner, json={"value": "s3cret", "secret": True}
+    )
+    await owner_db.execute("UPDATE org_data_keys SET kek_id = '0000000000000000'")
+    b = await build(d, "bad-key")
+    dep = (await deploy(d, "production", build_id=b["id"])).json()
+    assert await d.wait(f"deploy-{dep['id']}") == "failed"
+    got = (
+        await d.api.get(
+            f"/orgs/acme/projects/web/environments/production/deployments/{dep['id']}", d.owner
+        )
+    ).json()
+    assert "different NIMBORA_SECRETS_KEY" in got["error"]
+    assert d.docker.created_bodies == []

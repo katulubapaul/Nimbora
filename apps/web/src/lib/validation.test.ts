@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm } from "./validation";
+import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet } from "./validation";
 
 const baseSpec = {
   runtime: "python",
@@ -96,5 +96,21 @@ describe("networkPlan", () => {
 
   it.each(["8.8.0.0/16", "10.0.0.0/24", "10.0.0.0/8", "10.40.0.0"])("rejects %j", (cidr_block) => {
     expect(networkPlan.safeParse({ region: "eu-west-1", cidr_block }).success).toBe(false);
+  });
+});
+
+describe("variableSet", () => {
+  it("accepts app variable names and values", () => {
+    expect(variableSet.parse({ name: " DATABASE_URL ", value: "postgres://x", secret: true }).name).toBe("DATABASE_URL");
+    expect(variableSet.safeParse({ name: "_X", value: "", secret: false }).success).toBe(true);
+  });
+
+  it.each(["PORT", "NIMBORA_URL", "AWS_REGION", "ECS_X", "lower", "1X", "A-B"])("rejects name %j", (name) => {
+    expect(variableSet.safeParse({ name, value: "x", secret: false }).success).toBe(false);
+  });
+
+  it("rejects values over 32 KiB (counted in bytes) and NUL characters", () => {
+    expect(variableSet.safeParse({ name: "A", value: "é".repeat(16 * 1024 + 1), secret: false }).success).toBe(false);
+    expect(variableSet.safeParse({ name: "A", value: "a\u0000b", secret: false }).success).toBe(false);
   });
 });

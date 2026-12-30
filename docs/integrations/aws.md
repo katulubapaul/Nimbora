@@ -114,6 +114,13 @@ creates the password and stores it in Secrets Manager. On the next deployment th
 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGSSLMODE=require`, and `PGPASSWORD`. Deleting the
 database keeps a final snapshot.
 
+Variables you set on the environment (Phase 5a) apply on the next deployment: plain ones are in
+the task definition; with template `5a-1` or later, secrets are written to the Secrets Manager
+secret `nimbora/<environment id>/app` in your account (encrypted with the connection's KMS key)
+and the task definition references the exact version. Older roles can deploy plain variables;
+deployments with secrets fail and ask you to update the stack. Destroying the app's AWS
+resources schedules that secret for deletion with a 7-day recovery window.
+
 ## 6. Static sites (Phase 4e)
 
 For environments whose builds are static (HTML, CSS, JavaScript), **Host as a static site on
@@ -158,6 +165,12 @@ Redis (ElastiCache) is not available yet: it could not be tested.
 14. Deploy a build whose app exits at startup: the deployment fails, ECS rolls back, and the URL
     still serves the previous release.
 15. The task has no task role, and its security group admits only the load balancer.
+16. After updating to template `5a-1` and verifying again, add a secret and a plain variable to
+    an environment on ECS and deploy: the secret `nimbora/<environment id>/app` exists, uses the
+    `alias/nimbora-secrets-…` key, the task definition shows the plain variable and only a
+    `valueFrom` for the secret, and the running app sees both values.
+17. With Nimbora's role session, `secretsmanager:GetSecretValue` on that secret is denied.
+18. Destroying the app's AWS resources schedules the secret for deletion (7 days).
 16. After updating to `4d-1`, **Add PostgreSQL** creates an instance with a managed secret; the
     next deployment's app can connect using only the `PG*` variables.
 17. With the role's own session, `secretsmanager:GetSecretValue` on that secret is denied.

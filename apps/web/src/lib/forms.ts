@@ -60,11 +60,12 @@ export function safeNext(next: string | null | undefined, fallback = "/orgs"): s
   return next;
 }
 
-/** Non-secret string fields from a submission, used to refill a form after an error. */
+/** Non-secret string fields from a submission, used to refill a form after an error.
+ * Variable values are never kept: they may be secrets. */
 export function retainedValues(formData: FormData): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of formData.entries()) {
-    if (typeof value !== "string" || key.startsWith("$") || /password|token/i.test(key)) continue;
+    if (typeof value !== "string" || key.startsWith("$") || /password|token|value/i.test(key)) continue;
     if (!(key in out)) out[key] = value;
   }
   return out;

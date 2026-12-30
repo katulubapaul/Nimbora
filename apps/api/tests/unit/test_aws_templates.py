@@ -71,7 +71,7 @@ def test_task_execution_role_pulls_images_writes_logs_and_reads_db_passwords() -
     assert actions == {
         "ecr:GetAuthorizationToken", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer",
         "ecr:BatchCheckLayerAvailability", "logs:CreateLogStream", "logs:PutLogEvents",
-        "secretsmanager:GetSecretValue", "kms:Decrypt",  # database passwords (4d)
+        "secretsmanager:GetSecretValue", "kms:Decrypt",  # database passwords (4d), app secrets (5a)
     }  # fmt: skip
 
 
@@ -108,10 +108,31 @@ def test_database_passwords_are_readable_only_with_the_connection_key() -> None:
     execution = t["Resources"]["TaskExecutionRole"]["Properties"]["Policies"][0]["PolicyDocument"]
     by_action = {a: s for s in execution["Statement"] for a in s["Action"]}
     assert by_action["kms:Decrypt"]["Resource"] == {"Fn::GetAtt": ["SecretsKey", "Arn"]}
-    assert "secret:rds!db-*" in by_action["secretsmanager:GetSecretValue"]["Resource"]["Fn::Sub"]
+    readable = {
+        st["Resource"]["Fn::Sub"].rsplit(":", 1)[1]
+        for st in execution["Statement"]
+        if "secretsmanager:GetSecretValue" in st["Action"]
+    }
+    assert readable == {"rds!db-*", "nimbora/*"}  # database passwords (4d), app secrets (5a)
     access = t["Resources"]["NimboraAccessRole"]["Properties"]["Policies"]
     db = next(p for p in access if p["PolicyName"] == "nimbora-databases")["PolicyDocument"]
     for stmt in db["Statement"]:
         assert "secretsmanager:GetSecretValue" not in stmt["Action"]  # Nimbora never reads them
     assert templates.supports_databases("4d-1")
     assert not templates.supports_databases("4c-1")
+
+
+def test_app_secrets_are_written_by_nimbora_and_never_read_by_it() -> None:
+    t = templates.cloudformation_template(PRINCIPAL, EXTERNAL_ID, uuid.uuid4())
+    access = t["Resources"]["NimboraAccessRole"]["Properties"]
+    assert {"Key": "nimbora-template", "Value": "5a-1"} in access["Tags"]
+    policy = next(p for p in access["Policies"] if p["PolicyName"] == "nimbora-app-secrets")
+    statements = {s["Sid"]: s for s in policy["PolicyDocument"]["Statement"]}
+    assert statements["CreateTaggedSecrets"]["Condition"] == {"StringEquals": templates.REQUEST_TAG}
+    assert statements["ManageTaggedSecrets"]["Condition"] == {"StringEquals": templates.MANAGED_TAG}
+    for stmt in statements.values():
+        assert stmt["Resource"]["Fn::Sub"].endswith(":secret:nimbora/*")
+        assert "secretsmanager:GetSecretValue" not in stmt["Action"]  # write-only for Nimbora
+    assert templates.app_secret_name(uuid.UUID(int=1)).startswith("nimbora/")
+    assert templates.supports_app_secrets("5a-1")
+    assert not templates.supports_app_secrets("4e-1")

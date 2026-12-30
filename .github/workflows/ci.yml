@@ -174,6 +174,7 @@ jobs:
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
           NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
+          NIMBORA_SECRETS_KEY: Y2ktb25seS1zZWNyZXRzLWtleS0zMi1ieXRlcy14eHg=
           NIMBORA_AWS_PRINCIPAL_ARN: arn:aws:iam::111111111111:role/nimbora-worker
           NIMBORA_AWS_ENDPOINT_URL: http://moto:5000
           AWS_ACCESS_KEY_ID: testing
@@ -197,6 +198,7 @@ jobs:
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
           NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
+          NIMBORA_SECRETS_KEY: Y2ktb25seS1zZWNyZXRzLWtleS0zMi1ieXRlcy14eHg=
           NIMBORA_AWS_PRINCIPAL_ARN: arn:aws:iam::111111111111:role/nimbora-worker
           NIMBORA_AWS_ENDPOINT_URL: http://moto:5000
           AWS_ACCESS_KEY_ID: testing
@@ -264,10 +266,22 @@ jobs:
             done
             return 1
           }
+          # Phase 5a: a plain variable and a write-only secret reach the container's environment.
+          curl -fsS -X PUT $ENV/variables/GREETING -H "$AUTH" -H 'content-type: application/json' \
+            -d '{"value":"hello-ci"}'
+          curl -fsS -X PUT $ENV/variables/API_KEY -H "$AUTH" -H 'content-type: application/json' \
+            -d '{"value":"ci-secret-value-42","secret":true}'
+          ! curl -fsS $ENV/variables -H "$AUTH" | grep -q ci-secret-value-42
           DEP=$(curl -fsS -X POST $ENV/deployments -H "$AUTH" -H 'content-type: application/json' \
             -d "{\"build_id\":\"$BUILD\"}" | jq -r .id)
           wait_deploy $DEP
           $APP | grep -q nimbora-ci-ok
+          C=$(docker ps -q --filter label=nimbora.managed=true | head -1)
+          docker inspect -f '{{json .Config.Env}}' $C | grep -q '"API_KEY=ci-secret-value-42"'
+          docker inspect -f '{{json .Config.Env}}' $C | grep -q '"GREETING=hello-ci"'
+          ! docker compose -f deploy/compose/docker-compose.yml exec -T postgres psql -U nimbora -d nimbora -Atc \
+            "SELECT encode(ciphertext, 'escape') FROM environment_variables" | grep -q ci-secret-value-42
+          ! docker compose -f deploy/compose/docker-compose.yml logs --no-color | grep -q ci-secret-value-42
           R1=$(curl -fsS $ENV/status -H "$AUTH" | jq -r .live_release.id)
           C=$(docker ps -q --filter label=nimbora.managed=true | head -1)
           test "$(docker inspect -f '{{.Config.User}}' $C)" != ""
@@ -358,6 +372,7 @@ jobs:
           NIMBORA_REGISTRY_PASSWORD: ci-only-registry
           NIMBORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else
           NIMBORA_DEPLOY_AGENT_TOKEN: ci-only-deploy-agent-token-0123456789abcdef
+          NIMBORA_SECRETS_KEY: Y2ktb25seS1zZWNyZXRzLWtleS0zMi1ieXRlcy14eHg=
           NIMBORA_AWS_PRINCIPAL_ARN: arn:aws:iam::111111111111:role/nimbora-worker
           NIMBORA_AWS_ENDPOINT_URL: http://moto:5000
           AWS_ACCESS_KEY_ID: testing

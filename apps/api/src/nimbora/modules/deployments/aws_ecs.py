@@ -50,12 +50,17 @@ def database_environment(db: Database) -> tuple[list[dict[str, str]], list[dict[
 def register_task_definition(
     ecs: Any, *, family: str, image: str, port: int, execution_role_arn: str, log_group: str,
     region: str, release_version: int, database: Database | None = None,
+    variables: dict[str, str] | None = None, secret_refs: dict[str, str] | None = None,
 ) -> str:  # fmt: skip
-    environment = [{"name": "PORT", "value": str(port)}]
-    secrets: list[dict[str, str]] = []
+    """``variables`` are the app's plain variables; ``secret_refs`` map secret names to
+    Secrets Manager ``valueFrom`` references (values never enter the task definition)."""
+    environment = [{"name": k, "value": v} for k, v in sorted((variables or {}).items())]
+    secrets = [{"name": k, "valueFrom": v} for k, v in sorted((secret_refs or {}).items())]
+    environment.append({"name": "PORT", "value": str(port)})
     if database is not None:
-        plain, secrets = database_environment(database)
+        plain, db_secrets = database_environment(database)
         environment += plain
+        secrets += db_secrets
     try:
         out = ecs.register_task_definition(
             family=family,
