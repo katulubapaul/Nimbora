@@ -147,9 +147,17 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   `last_checked_at`, `verified_at`, `workflow_id`, `created_by_user_id`. Stores no credentials.
 - `resources`: `org_id`, `environment_id`, `kind` (`service`|`postgres`|`redis`|`bucket`|`cdn`…),
   `name`, `spec jsonb` (provider-neutral), `provider_options jsonb`, `status`.
-- `infra_plans`: `org_id`, `environment_id`, `cloud_connection_id`, `plan_summary jsonb`,
-  `plan_artifact_ref`, `cost_estimate_monthly numeric`, `status`.
-- `infra_runs`: `org_id`, `plan_id`, `operation` (`apply`|`destroy`|`refresh`), `status`, `workflow_id`.
+- `infra_stacks` (implemented, migration `0007`, RLS): `org_id`, `connection_id` (RESTRICT),
+  `kind` (`network`), `region` (unique per connection and kind), `status`
+  (`empty`/`ready`/`failed`/`destroyed`), `spec` (last applied inputs), `outputs`, `state_key`,
+  `last_applied_at`.
+- `infra_plans` (implemented, migration `0007`, RLS): `stack_id`, `operation`
+  (`apply`/`destroy`), `status`, `spec`, `summary`, `plan_sha256` (the saved plan file lives in
+  the artifact store), `log_bytes`, `error`, `requested_by_user_id`, `decided_by_user_id`,
+  `self_approved`, `decided_at`, `expires_at`, `started_at`, `apply_started_at`, `finished_at`.
+  One open plan per stack (partial unique index). The approval lives on the plan; the generic
+  `proposals` table below arrives with AI agents.
+- `cloud_connections.template_version` (migration `0007`).
 - `proposals`: `org_id`, `kind`, `payload jsonb`, `risk` (`low`|`medium`|`high`|`critical`),
   `created_by_type` (`user`|`agent`), `created_by_id`, `status`, `expires_at`.
 - `approvals`: `org_id`, `proposal_id`, `approver_id`, `decision`, `comment`, `created_at`.

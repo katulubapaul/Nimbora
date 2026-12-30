@@ -129,7 +129,16 @@ class Settings(BaseSettings):
         default=None, pattern=r"^arn:aws:iam::[0-9]{12}:(role|user)/[A-Za-z0-9+=,.@_/-]{1,512}$"
     )
     aws_sts_region: str = Field(default="us-east-1", pattern=r"^[a-z]{2}(-gov)?-[a-z]+-[0-9]$")
-    aws_sts_endpoint_url: str | None = None  # tests and private endpoints only
+    # Override every AWS endpoint (STS, S3, EC2, ...): emulators in tests, private endpoints.
+    aws_endpoint_url: str | None = None
+
+    # OpenTofu runner (Phase 4b, worker only). Providers install only from the local mirror.
+    tofu_path: str = "tofu"
+    tofu_mirror_dir: Path = Path("/opt/nimbora/tofu-mirror")
+    tofu_plugin_cache_dir: Path = Path("var/tofu-plugin-cache")
+    infra_work_dir: Path = Path("var/infra-work")
+    infra_timeout_seconds: int = Field(default=1800, ge=60, le=7200)
+    infra_log_max_bytes: int = Field(default=1024 * 1024, ge=16 * 1024, le=32 * 1024 * 1024)
 
     signup_enabled: bool = True
     session_idle_days: int = Field(default=7, ge=1, le=90)
@@ -173,7 +182,7 @@ class Settings(BaseSettings):
         "agent_pull_registry",
         "public_web_url",
         "aws_principal_arn",
-        "aws_sts_endpoint_url",
+        "aws_endpoint_url",
         mode="before",
     )
     @classmethod
@@ -239,8 +248,8 @@ class Settings(BaseSettings):
         for name in ("github_api_url", "github_web_url"):
             if not getattr(self, name).startswith("https://"):
                 problems.append(f"NIMBORA_{name.upper()} must use https://")
-        if self.aws_sts_endpoint_url and not self.aws_sts_endpoint_url.startswith("https://"):
-            problems.append("NIMBORA_AWS_STS_ENDPOINT_URL must use https://")
+        if self.aws_endpoint_url and not self.aws_endpoint_url.startswith("https://"):
+            problems.append("NIMBORA_AWS_ENDPOINT_URL must use https://")
         if self.public_web_url and not self.public_web_url.startswith("https://"):
             problems.append("NIMBORA_PUBLIC_WEB_URL must use https://")
         if problems:

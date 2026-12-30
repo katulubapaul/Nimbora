@@ -37,6 +37,9 @@ class CloudConnection(IdMixin, TimestampMixin, Base):
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     workflow_id: Mapped[str | None] = mapped_column(String(100))
+    # Role template version last confirmed by verification ("4a-1", "4b-1", ...). Infrastructure
+    # features require a minimum version; older roles must update their stack first.
+    template_version: Mapped[str | None] = mapped_column(String(20))
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL")
     )

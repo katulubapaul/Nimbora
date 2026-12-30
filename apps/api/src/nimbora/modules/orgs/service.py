@@ -164,6 +164,20 @@ async def _owner_count(db: AsyncSession, org_id: uuid.UUID) -> int:
     return int((await db.execute(stmt)).scalar_one())
 
 
+async def count_approvers(
+    db: AsyncSession, org_id: uuid.UUID, *, excluding: uuid.UUID | None
+) -> int:
+    """Members whose role can approve sensitive changes (admins and owners)."""
+    stmt = (
+        select(func.count())
+        .select_from(Membership)
+        .where(Membership.org_id == org_id, Membership.role.in_(("admin", "owner")))
+    )
+    if excluding is not None:
+        stmt = stmt.where(Membership.user_id != excluding)
+    return int((await db.execute(stmt)).scalar_one())
+
+
 async def _get_membership(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) -> Membership:
     m = (
         await db.execute(

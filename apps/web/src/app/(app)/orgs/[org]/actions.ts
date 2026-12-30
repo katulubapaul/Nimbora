@@ -9,6 +9,7 @@ import {
   buildSchema,
   connectionSchema,
   deploymentSchema,
+  planSchema,
   detectionSchema,
   environmentSchema,
   installStartSchema,
@@ -26,6 +27,7 @@ import {
   environmentCreate,
   githubSource,
   invitationCreate,
+  networkPlan,
   orgUpdate,
   projectCreate,
   roleArn,
@@ -454,4 +456,56 @@ export async function deleteConnection(
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   redirect(`/orgs/${org}/cloud`);
+}
+
+// --- infrastructure plans (Phase 4b) ------------------------------------------------------------
+
+const infraPath = (org: string) => `${orgPath(org)}/infra`;
+
+export async function planNetwork(
+  org: string,
+  connection: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const input = networkPlan.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.post(`${infraPath(org)}/network-plans`, planSchema, {
+    connection_id: connection,
+    ...input.data,
+  });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/infra/plans/${result.data.id}`);
+}
+
+export async function planDestroy(org: string, stack: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const confirm = String(fd.get("confirm") ?? "").slice(0, 100);
+  const api = await sessionApi();
+  const result = await api.post(`${infraPath(org)}/stacks/${seg(stack)}/destroy-plans`, planSchema, { confirm });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/infra/plans/${result.data.id}`);
+}
+
+export async function decidePlan(
+  org: string,
+  plan: string,
+  decision: "approve" | "reject" | "discard",
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const confirm = fd.get("confirm");
+  const api = await sessionApi();
+  const result = await api.post(
+    `${infraPath(org)}/plans/${seg(plan)}/${decision}`,
+    planSchema,
+    decision === "approve" && typeof confirm === "string" ? { confirm: confirm.slice(0, 100) } : undefined,
+  );
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(
+    { approve: "Approved. Applying now.", reject: "Rejected.", discard: "Discarded." }[decision],
+  );
 }

@@ -27,8 +27,8 @@ See the [roadmap](docs/roadmap.md).
 | Organizations, roles (owner/admin/developer/viewer), invitation links | App environment variables, secrets, and databases for deployed apps |
 | Container image builds (rootless BuildKit, bundled registry, live logs, builds on push) | Per-organization builders, restricted build egress |
 | GitHub App connection, archive uploads, app detection (Node, Python, Go, Docker, static) | Verification against real GitHub (tested against a simulated GitHub so far) |
-| Projects and environments; deploy, roll back, and approve releases on the local Docker host | AWS provisioning and deployments (Phase 4b–4d) |
-| AWS account connections (IAM role with external ID; tested against a simulated AWS) | |
+| Projects and environments; deploy, roll back, and approve releases on the local Docker host | Deploying apps and databases to AWS (Phase 4c–4d) |
+| AWS account connections and approved OpenTofu plans for networks (tested against AWS emulators, not real AWS yet) | |
 | Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, secrets, cost (Phase 5) |
 | Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |
 

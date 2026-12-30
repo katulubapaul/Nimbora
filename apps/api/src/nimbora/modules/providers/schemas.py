@@ -58,11 +58,18 @@ class ConnectionOut(BaseModel):
     last_error: str | None
     last_checked_at: datetime | None
     verified_at: datetime | None
+    template_version: str | None = Field(
+        description="Role template version confirmed by the last verification."
+    )
+    infra_ready: bool = Field(
+        default=False, description="Verified with a role that can run infrastructure plans."
+    )
     created_at: datetime
     updated_at: datetime
 
 
 class SetupOut(BaseModel):
+    state_bucket: str | None = Field(description="Known once the role ARN gives the account.")
     principal_arn: str
     external_id: str
     role_name: str

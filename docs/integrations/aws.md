@@ -3,16 +3,18 @@
 Nimbora works in AWS accounts by assuming an IAM role the account owner creates. It never asks for
 access keys and never stores customer credentials: each operation gets a short-lived STS session.
 
-> **Verification status:** Nimbora's AWS code is tested against a simulated STS. The simulation
+> **Verification status:** connection verification is tested against a simulated STS that
 > speaks the real protocol, checks SigV4 signatures, and evaluates trust policies, including the
-> `sts:ExternalId` condition. The CloudFormation template is checked with `cfn-lint`. None of it
-> has been **verified against real AWS** yet. The first operator to set it up should run the
+> `sts:ExternalId` condition. Infrastructure plans run the real OpenTofu and AWS provider against
+> moto, an AWS emulator. The CloudFormation template is checked with `cfn-lint`. None of it has
+> been **verified against real AWS** yet, including the IAM policies' tag conditions. The first operator to set it up should run the
 > checklist at the end and report the results in an issue.
 
 ## 1. Nimbora's own AWS identity (instance operator)
 
-Nimbora's worker needs an AWS identity of its own: the principal that customer roles trust. In
-Phase 4a it needs no IAM permissions other than `sts:AssumeRole` on customer roles. Use a
+Nimbora's worker needs an AWS identity of its own: the principal that customer roles trust. It
+needs no IAM permissions other than `sts:AssumeRole` on customer roles: all work in a customer
+account happens with that account's role. Use a
 dedicated role. For example, on EC2, give the instance a role named `nimbora-worker` with:
 
 ```json
@@ -44,8 +46,15 @@ Trust policies name a role ARN. If your worker runs with that role's sessions (i
    Nimbora generates an external ID for the connection.
 2. Download the CloudFormation template and run the two commands shown, or create the role by
    hand with the trust policy shown. The role trusts only Nimbora's principal, and only with the
-   external ID. In Phase 4a it grants **no permissions**. Later increments add a versioned
-   policy and ask you to update the stack.
+   external ID. Template `4b-1` also creates the bucket that holds Nimbora's OpenTofu state
+   (versioned, encrypted, private, TLS only, kept if the stack is deleted) and lets the role:
+   - read and write objects in that bucket;
+   - describe EC2 resources (read-only);
+   - create VPCs, subnets, internet gateways, and route tables only when tagged
+     `managed-by=nimbora`, and change or delete only resources carrying that tag.
+
+   Later increments add permissions in new template versions. To update, run the same
+   `aws cloudformation deploy` command with the new template, then verify again.
 3. Paste the role ARN and choose **Verify connection**.
 
 Verification runs on the worker:
@@ -55,6 +64,18 @@ Verification runs on the worker:
 3. `AssumeRole` **without** the external ID, which must be refused. If it succeeds, any other
    Nimbora customer could point Nimbora at your role (the confused-deputy problem), so Nimbora
    refuses the connection until the trust policy requires the external ID.
+
+## 3. Networks (Phase 4b)
+
+On the connection page, **Plan network** picks a region and a private address range. Nimbora's
+worker runs `tofu plan` with the connection's role and shows what will change. Nothing changes
+in AWS until someone approves: another admin or owner, or the requester if they are the only
+one (after typing the stack name). Approval applies exactly the saved plan. Destroying a network
+works the same way, after typing its name.
+
+The network has two public and two private subnets across two availability zones, an internet
+gateway, and route tables. There is **no NAT gateway**, so there are no hourly charges for an
+idle network. Removing the connection is refused while a network exists.
 
 ## Manual verification checklist (real AWS)
 
@@ -68,4 +89,10 @@ Verification runs on the worker:
 5. Changing the external ID in the trust policy fails with "could not assume the role".
 6. Verifying with the worker's credentials removed fails with "no AWS credentials on its worker".
 7. CloudTrail in the customer account shows `AssumeRole` calls with the session name
-   `nimbora-verify-…` and no other API calls.
+   `nimbora-verify-…` and, apart from an S3 `HeadBucket` on the state bucket, no other calls.
+8. After deploying template `4b-1`, **Plan network** shows 12 resources to add, approving
+   applies them, and the VPC appears in the console with the tag `managed-by=nimbora`.
+9. Planning again with the same range reports no changes.
+10. Trying to delete an untagged VPC with the role (for example with the AWS CLI and the role's
+    session) is denied.
+11. **Destroy** removes all 12 resources; the state bucket remains.

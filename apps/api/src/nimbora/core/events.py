@@ -11,11 +11,11 @@ import uuid
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-EventName = Literal["environment.deleting", "project.deleting"]
+EventName = Literal["environment.deleting", "project.deleting", "cloud_connection.deleting"]
 
 
 @dataclass(frozen=True)
@@ -25,7 +25,15 @@ class ResourceDeleting:
     environment_ids: tuple[uuid.UUID, ...]
 
 
-Handler = Callable[[AsyncSession, ResourceDeleting], Awaitable[None]]
+@dataclass(frozen=True)
+class ConnectionDeleting:
+    """Handlers may raise a NimboraError to refuse (e.g. infrastructure still exists)."""
+
+    org_id: uuid.UUID
+    connection_id: uuid.UUID
+
+
+Handler = Callable[[AsyncSession, Any], Awaitable[None]]
 _handlers: dict[str, list[Handler]] = defaultdict(list)
 
 
@@ -34,6 +42,8 @@ def subscribe(event: EventName, handler: Handler) -> None:
         _handlers[event].append(handler)
 
 
-async def emit(event: EventName, db: AsyncSession, payload: ResourceDeleting) -> None:
+async def emit(
+    event: EventName, db: AsyncSession, payload: ResourceDeleting | ConnectionDeleting
+) -> None:
     for handler in list(_handlers[event]):
         await handler(db, payload)

@@ -11,3 +11,5 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set AWS_SECRET_ACCESS_KEY for the worker}
       AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
       NIMBORA_AWS_PRINCIPAL_ARN: ${NIMBORA_AWS_PRINCIPAL_ARN:?set NIMBORA_AWS_PRINCIPAL_ARN}
+      # Only for AWS-compatible endpoints (VPC endpoints, emulators in CI). Leave unset for AWS.
+      NIMBORA_AWS_ENDPOINT_URL: ${NIMBORA_AWS_ENDPOINT_URL:-}

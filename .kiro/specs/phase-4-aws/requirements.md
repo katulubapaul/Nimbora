@@ -6,7 +6,7 @@ own spec, tests, and docs.
 | Increment | Scope | Status |
 |---|---|---|
 | **4a** | AWS connections: IAM role with external ID, CloudFormation template, verification through STS (including a check that the external ID is enforced) | Implemented (`spec-4a.md`) |
-| 4b | OpenTofu runner, plan → proposal → approval → apply pipeline, state in the user's account, networking (VPC) | Planned |
+| 4b | OpenTofu runner, plan → approval → apply pipeline, state in the user's account, networking (VPC) | Implemented (`spec-4b.md`) |
 | 4c | ECS on Fargate as a deployment target (image copy to ECR, ALB, health-checked rollout, rollback) | Planned |
 | 4d | Managed services for apps: RDS PostgreSQL, ElastiCache Redis, S3 + CloudFront for static sites; drift detection and destroy with typed confirmation | Planned |
 

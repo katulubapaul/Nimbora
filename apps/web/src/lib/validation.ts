@@ -131,3 +131,15 @@ export const roleArn = z.object({
       "Paste the role ARN, e.g. arn:aws:iam::123456789012:role/NimboraAccess-abc.",
     ),
 });
+
+// Private IPv4 network, /16 to /20 (the API checks the same rules precisely).
+export const networkPlan = z.object({
+  region: awsRegion,
+  cidr_block: z
+    .string()
+    .trim()
+    .regex(
+      /^(10|172|192)\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\/(1[6-9]|20)$/,
+      "Use a private network from /16 to /20, e.g. 10.40.0.0/16.",
+    ),
+});

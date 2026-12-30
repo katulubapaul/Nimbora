@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "API tokens" };
 
 // Tokens can never hold these, whatever the creator's role (enforced by the API).
 // Mirrors TOKEN_SCOPABLE in the API. Approving deployments is reserved for people.
-const NOT_SCOPABLE = new Set(["token:write", "token:admin", "owner:manage", "deployment:approve", "cloud:write"]);
+const NOT_SCOPABLE = new Set(["token:write", "token:admin", "owner:manage", "deployment:approve", "cloud:write", "infra:approve"]);
 
 export default async function TokensPage({ params }: PageProps<"/orgs/[org]/tokens">) {
   const { org: slug } = await params;

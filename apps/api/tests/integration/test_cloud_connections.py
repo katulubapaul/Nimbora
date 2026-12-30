@@ -81,7 +81,7 @@ async def c(
             temporal_address=temporal_env.client.service_client.config.target_host,
             temporal_task_queue=f"test-{uuid.uuid4().hex[:8]}",
             aws_principal_arn=fa.NIMBORA_ARN,
-            aws_sts_endpoint_url=sts.url,
+            aws_endpoint_url=sts.url,
         )
         runtime = Runtime.create(settings)
         try:
@@ -112,8 +112,11 @@ async def test_connect_and_verify(c: C, owner_db: asyncpg.Connection) -> None:
     assert stmt["Condition"] == {"StringEquals": {"sts:ExternalId": conn["external_id"]}}
     role = setup["template"]["Resources"]["NimboraAccessRole"]["Properties"]
     assert role["AssumeRolePolicyDocument"] == setup["trust_policy"]
-    assert "Policies" not in role
+    # 4b-1: state bucket access and network management only; nothing account-wide.
+    assert [p["PolicyName"] for p in role["Policies"]] == ["nimbora-state", "nimbora-network"]
     assert "ManagedPolicyArns" not in role
+    assert setup["template_version"] == "4b-1"
+    assert setup["state_bucket"] is None  # known once the role ARN gives the account
     assert setup["role_name"] == role["RoleName"]
     assert "--region eu-west-1" in setup["commands"][0]
 
@@ -124,6 +127,8 @@ async def test_connect_and_verify(c: C, owner_db: asyncpg.Connection) -> None:
     assert done["status"] == "verified", done
     assert done["last_error"] is None
     assert done["verified_at"] is not None
+    # The simulated STS has no S3, so the state bucket check fails: a verified 4a-era role.
+    assert (done["template_version"], done["infra_ready"]) == ("4a-1", False)
     # Assumed with the external ID, checked the session, probed without the external ID.
     assert c.sts.calls == ["AssumeRole external_id", "GetCallerIdentity", "AssumeRole"]
 
