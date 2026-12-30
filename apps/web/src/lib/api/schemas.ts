@@ -327,7 +327,7 @@ export const environmentStatusSchema = z.object({
   last_deployment: deploymentSchema.nullable(),
   deployments_enabled: z.boolean(),
   reason: z.string().nullable().optional(),
-  target: z.enum(["local", "aws"]),
+  target: z.enum(["local", "aws", "site"]),
   target_region: z.string().nullable(),
   target_stack_id: z.string().nullable(),
 });
@@ -370,6 +370,7 @@ export const connectionSchema = z.object({
   infra_ready: z.boolean(),
   apps_ready: z.boolean(),
   databases_ready: z.boolean(),
+  sites_ready: z.boolean(),
   created_at: timestamp,
   updated_at: timestamp,
 });
@@ -390,7 +391,7 @@ export const stackSchema = z.object({
   id: z.string(),
   name: z.string(),
   connection_id: z.string(),
-  kind: z.enum(["network", "service", "postgres"]),
+  kind: z.enum(["network", "service", "postgres", "site"]),
   region: z.string(),
   environment_id: z.string().nullable(),
   listener_port: z.number().nullable(),
@@ -399,6 +400,10 @@ export const stackSchema = z.object({
   outputs: z.record(z.string(), z.unknown()),
   last_applied_at: timestamp.nullable(),
   open_plan_id: z.string().nullable(),
+  drift_status: z.enum(["unknown", "in_sync", "drifted", "error"]),
+  drift: z.array(z.object({ address: z.string(), actions: z.array(z.string()), attributes: z.array(z.string()) })),
+  drift_checked_at: timestamp.nullable(),
+  drift_error: z.string().nullable(),
   created_at: timestamp,
 });
 

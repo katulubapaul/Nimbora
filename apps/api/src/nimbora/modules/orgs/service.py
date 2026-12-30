@@ -122,6 +122,11 @@ async def resolve_context(
     )
 
 
+async def all_org_ids(db: AsyncSession) -> list[uuid.UUID]:
+    """Every organization (for system jobs that then work tenant by tenant under RLS)."""
+    return list((await db.execute(select(Organization.id).order_by(Organization.id))).scalars())
+
+
 async def org_slug_by_id(db: AsyncSession, org_id: uuid.UUID) -> str | None:
     result = await db.execute(select(Organization.slug).where(Organization.id == org_id))
     return result.scalar_one_or_none()

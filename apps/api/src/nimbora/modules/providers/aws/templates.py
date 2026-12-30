@@ -14,10 +14,11 @@ ROLE_ARN = re.compile(
     r"^arn:aws:iam::(?P<account>[0-9]{12}):role/(?:[A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$"
 )
 # Bump when the role's permissions change; verification records which version a role has.
-TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1", "4d-1")  # oldest first
+TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1", "4d-1", "4e-1")  # oldest first
 INFRA_MIN_VERSION = "4b-1"  # roles older than this cannot run OpenTofu plans
 ECS_MIN_VERSION = "4c-1"  # roles older than this cannot run apps on ECS
 DATABASE_MIN_VERSION = "4d-1"  # roles older than this cannot create databases
+SITES_MIN_VERSION = "4e-1"  # roles older than this cannot host static sites
 TEMPLATE_VERSION = TEMPLATE_VERSIONS[-1]
 
 
@@ -37,6 +38,18 @@ def supports_ecs(version: str | None) -> bool:
 
 def supports_databases(version: str | None) -> bool:
     return _at_least(version, DATABASE_MIN_VERSION)
+
+
+def supports_sites(version: str | None) -> bool:
+    return _at_least(version, SITES_MIN_VERSION)
+
+
+def site_bucket_name(account_id: str, environment_id: uuid.UUID) -> str:
+    return f"nimbora-site-{account_id}-{environment_id.hex[:12]}"
+
+
+def role_name_of(role_arn: str) -> str:
+    return role_arn.rsplit("/", 1)[1]
 
 
 def secrets_key_alias(connection_id: uuid.UUID) -> str:
@@ -356,6 +369,75 @@ def _secrets_key(connection_id: uuid.UUID) -> dict[str, Any]:
     }
 
 
+def _sites_policy(connection_id: uuid.UUID) -> dict[str, Any]:
+    """Phase 4e: static sites in S3 buckets named nimbora-site-* behind CloudFront
+    distributions tagged managed-by=nimbora; and reading this role's own template version."""
+    buckets = {"Fn::Sub": "arn:${AWS::Partition}:s3:::nimbora-site-*"}
+    objects = {"Fn::Sub": "arn:${AWS::Partition}:s3:::nimbora-site-*/*"}
+    distributions = {
+        "Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+    }
+    return {
+        "PolicyName": "nimbora-sites",
+        "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Sid": "SiteBuckets",
+                    "Effect": "Allow",
+                    "Action": ["s3:*"],
+                    "Resource": [buckets, objects],
+                },
+                {
+                    "Sid": "Read",
+                    "Effect": "Allow",
+                    "Action": [
+                        "cloudfront:Get*",
+                        "cloudfront:List*",
+                        "cloudfront:CreateOriginAccessControl",
+                        "cloudfront:UpdateOriginAccessControl",
+                        "cloudfront:DeleteOriginAccessControl",
+                    ],
+                    "Resource": "*",
+                },
+                {
+                    "Sid": "CreateTaggedDistributions",
+                    "Effect": "Allow",
+                    "Action": [
+                        "cloudfront:CreateDistribution",
+                        "cloudfront:TagResource",
+                    ],
+                    "Resource": distributions,
+                    "Condition": {"StringEquals": REQUEST_TAG},
+                },
+                {
+                    "Sid": "ManageTaggedDistributions",
+                    "Effect": "Allow",
+                    "Action": [
+                        "cloudfront:UpdateDistribution",
+                        "cloudfront:DeleteDistribution",
+                        "cloudfront:CreateInvalidation",
+                        "cloudfront:TagResource",
+                        "cloudfront:UntagResource",
+                    ],
+                    "Resource": distributions,
+                    "Condition": {"StringEquals": MANAGED_TAG},
+                },
+                {
+                    # Verification reads the nimbora-template tag on this role.
+                    "Sid": "SeeOwnRole",
+                    "Effect": "Allow",
+                    "Action": ["iam:GetRole", "iam:ListRoleTags"],
+                    "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/"
+                        + role_name(connection_id)
+                    },
+                },
+            ],
+        },
+    }
+
+
 def _task_execution_role(connection_id: uuid.UUID) -> dict[str, Any]:
     """Used by ECS to pull Nimbora's images and write logs; apps get no AWS permissions."""
     return {
@@ -447,8 +529,8 @@ def cloudformation_template(
         "AWSTemplateFormatVersion": "2010-09-09",
         "Description": (
             f"Lets Nimbora assume a role in this account (template {TEMPLATE_VERSION}): "
-            "OpenTofu state, networks tagged managed-by=nimbora, apps on ECS and PostgreSQL "
-            "databases named nimbora-*."
+            "OpenTofu state, networks tagged managed-by=nimbora, apps on ECS, PostgreSQL, and "
+            "static sites named nimbora-*."
         ),
         "Resources": {
             "StateBucket": {
@@ -519,6 +601,7 @@ def cloudformation_template(
                         _network_policy(),
                         _apps_policy(connection_id),
                         _databases_policy(),
+                        _sites_policy(connection_id),
                     ],
                     "Tags": [
                         {"Key": "managed-by", "Value": "nimbora"},

@@ -9,7 +9,7 @@ own spec, tests, and docs.
 | 4b | OpenTofu runner, plan → approval → apply pipeline, state in the user's account, networking (VPC) | Implemented (`spec-4b.md`) |
 | 4c | ECS on Fargate as a deployment target (image copy to ECR, ALB, health-checked rollout, rollback) | Implemented (`spec-4c.md`) |
 | 4d | RDS PostgreSQL for apps on ECS (AWS-managed password, injected by ECS) | Implemented (`spec-4d.md`) |
-| 4e | ElastiCache Redis, S3 + CloudFront for static sites, drift detection | Planned |
+| 4e | S3 + CloudFront for static sites, drift detection (Redis deferred: no way to test it) | Implemented (`spec-4e.md`) |
 
 ## Decisions for the whole phase (change via spec update)
 

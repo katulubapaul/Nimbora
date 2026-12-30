@@ -55,6 +55,13 @@ class InfraStack(IdMixin, TimestampMixin, Base):
             unique=True,
             postgresql_where=text("kind = 'service'"),
         ),
+        # An environment runs either as an app (service) or as a static site, never both.
+        Index(
+            "uq_infra_stacks_frontend_env",
+            "environment_id",
+            unique=True,
+            postgresql_where=text("kind IN ('service', 'site')"),
+        ),
         Index(
             "uq_infra_stacks_postgres_env",
             "environment_id",
@@ -70,7 +77,10 @@ class InfraStack(IdMixin, TimestampMixin, Base):
             postgresql_where=text("kind = 'service'"),
         ),
         Index("ix_infra_stacks_org_id_id", "org_id", "id"),
-        CheckConstraint("kind IN ('network', 'service', 'postgres')", name="kind"),
+        CheckConstraint("kind IN ('network', 'service', 'postgres', 'site')", name="kind"),
+        CheckConstraint(
+            "drift_status IN ('unknown', 'in_sync', 'drifted', 'error')", name="drift_status"
+        ),
         CheckConstraint(
             "(kind = 'network') = (environment_id IS NULL) "
             "AND (kind = 'service') = (listener_port IS NOT NULL)",
@@ -101,6 +111,13 @@ class InfraStack(IdMixin, TimestampMixin, Base):
     outputs: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     state_key: Mapped[str] = mapped_column(String(200))
     last_applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Drift (Phase 4e): the last refresh-only comparison with AWS. Reported, never auto-fixed.
+    drift_status: Mapped[str] = mapped_column(
+        String(20), default="unknown", server_default="unknown"
+    )
+    drift: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    drift_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    drift_error: Mapped[str | None] = mapped_column(String(500))
 
 
 class InfraPlan(IdMixin, CreatedAtMixin, Base):

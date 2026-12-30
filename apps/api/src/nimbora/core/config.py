@@ -131,6 +131,9 @@ class Settings(BaseSettings):
     aws_sts_region: str = Field(default="us-east-1", pattern=r"^[a-z]{2}(-gov)?-[a-z]+-[0-9]$")
     # Override every AWS endpoint (STS, S3, EC2, ...): emulators in tests, private endpoints.
     aws_endpoint_url: str | None = None
+    # CA bundle for AWS endpoints with a private certificate authority (VPC or emulator
+    # endpoints). Used by boto3 and OpenTofu. Unset: the system trust store.
+    aws_ca_bundle: Path | None = None
 
     # OpenTofu runner (Phase 4b, worker only). Providers install only from the local mirror.
     tofu_path: str = "tofu"
@@ -139,6 +142,8 @@ class Settings(BaseSettings):
     infra_work_dir: Path = Path("var/infra-work")
     infra_timeout_seconds: int = Field(default=1800, ge=60, le=7200)
     infra_log_max_bytes: int = Field(default=1024 * 1024, ge=16 * 1024, le=32 * 1024 * 1024)
+    # Drift checks (Phase 4e): how often the worker compares each stack with AWS. 0 disables.
+    drift_check_interval_hours: int = Field(default=24, ge=0, le=24 * 7)
     # Apps on ECS (Phase 4c, worker only).
     ecs_rollout_timeout_seconds: int = Field(default=1200, ge=60, le=3600)
     ecs_poll_seconds: float = Field(default=10.0, ge=0.1, le=60)
@@ -187,6 +192,7 @@ class Settings(BaseSettings):
         "public_web_url",
         "aws_principal_arn",
         "aws_endpoint_url",
+        "aws_ca_bundle",
         mode="before",
     )
     @classmethod

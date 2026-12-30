@@ -97,9 +97,13 @@ async def environment_status(
         )
     ).scalar_one_or_none()
     kind, region, stack_id = await infra.environment_target(db, ctx.org_id, env.id)
-    if kind == "aws":
+    if kind in ("aws", "site"):
         try:
-            target = await infra.aws_target_for(db, ctx.org_id, env.id)
+            target = (
+                await infra.aws_target_for(db, ctx.org_id, env.id)
+                if kind == "aws"
+                else await infra.site_target_for(db, ctx.org_id, env.id)
+            )
             ok, reason, url = True, None, target.url if target else ""
         except NimboraError as exc:
             ok, reason, url = False, str(exc), ""
@@ -189,7 +193,10 @@ async def request_deployment(
 ) -> DeploymentOut:
     project, env = await _env(db, ctx, project_slug, env_name)
     # AWS environments deploy through the worker's AWS session; local ones need the agent.
-    if await infra.aws_target_for(db, ctx.org_id, env.id) is None:
+    if (
+        await infra.aws_target_for(db, ctx.org_id, env.id) is None
+        and await infra.site_target_for(db, ctx.org_id, env.id) is None
+    ):
         ok, reason = enabled(settings)
         if not ok:
             raise DeploymentsNotConfiguredError(reason)

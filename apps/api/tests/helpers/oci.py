@@ -52,11 +52,19 @@ def _push_manifest(
 
 def push_image(
     registry_url: str, auth: tuple[str, str], repo: str, tag: str, *, user: str = "10001",
-    marker: str = "v1", as_index: bool = False, layer_bytes: int = 0,
+    marker: str = "v1", as_index: bool = False, layer_bytes: int = 0, static: bool = False,
 ) -> str:  # fmt: skip
     """Push an image; returns the digest a release would pin (the index's when ``as_index``)."""
     with httpx.Client(base_url=registry_url, auth=auth, timeout=60) as http:
         files = {"index.html": marker.encode(), "pad.bin": b"x" * layer_bytes}
+        if static:  # like Nimbora's static builds: nginx serving /usr/share/nginx/html
+            root = "usr/share/nginx/html/"
+            files = {
+                "etc/nginx/nginx.conf": b"events {}",
+                root + "index.html": f"<h1>{marker}</h1>".encode(),
+                root + "assets/app.js": b"console.log('" + marker.encode() + b"')",
+                root + "50x.html": b"error",
+            }
         layer = _layer(files)
         config = json.dumps(
             {

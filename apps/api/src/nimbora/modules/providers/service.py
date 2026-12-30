@@ -40,6 +40,7 @@ def _out(c: CloudConnection) -> ConnectionOut:
     out.databases_ready = c.status == "verified" and templates.supports_databases(
         c.template_version
     )
+    out.sites_ready = c.status == "verified" and templates.supports_sites(c.template_version)
     return out
 
 
@@ -58,6 +59,7 @@ class InfraConnection:
     default_region: str
     secrets_key_alias: str  # KMS alias for database passwords (template 4d+)
     databases_ready: bool
+    sites_ready: bool = False
 
 
 async def connection_for_infra(
@@ -93,6 +95,7 @@ async def connection_for_infra(
         default_region=c.default_region,
         secrets_key_alias=templates.secrets_key_alias(c.id),
         databases_ready=templates.supports_databases(c.template_version),
+        sites_ready=templates.supports_sites(c.template_version),
     )  # fmt: skip
 
 

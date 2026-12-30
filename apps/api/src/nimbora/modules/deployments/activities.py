@@ -16,7 +16,7 @@ from nimbora.core.db import utcnow
 from nimbora.core.deps import set_tenant
 from nimbora.core.errors import NimboraError
 from nimbora.core.runtime import Runtime
-from nimbora.modules.deployments import aws_ecs, aws_images, service
+from nimbora.modules.deployments import aws_ecs, aws_images, aws_sites, service
 from nimbora.modules.deployments.agent_client import AgentClient, AgentError
 from nimbora.modules.deployments.models import Deployment, EnvironmentRuntime, Release
 from nimbora.modules.deployments.workflow_types import (
@@ -28,10 +28,13 @@ from nimbora.modules.deployments.workflow_types import (
     ACT_PRUNE,
     ACT_REMOVE,
     ACT_ROUTE,
+    ACT_SITE_PUBLISH,
+    ACT_SITE_WAIT,
     ACT_START,
     ACT_TEARDOWN,
     TARGET_AWS,
     TARGET_LOCAL,
+    TARGET_SITE,
     USER_FACING_ERROR,
     AwsStarted,
     ContainerRef,
@@ -97,10 +100,74 @@ class DeploymentActivities:
             if d.status in FINAL:
                 raise user_error(f"This deployment is already {d.status}.")
             target = await self._aws_target(db, d)
+            site = await self._site_target(db, d) if target is None else None
             d.status = "running"
             d.started_at = d.started_at or utcnow()
             await db.commit()
-        return TARGET_AWS if target is not None else TARGET_LOCAL
+        if target is not None:
+            return TARGET_AWS
+        return TARGET_SITE if site is not None else TARGET_LOCAL
+
+    async def _site_target(self, db: AsyncSession, d: Deployment) -> infra.SiteTarget | None:
+        try:
+            return await infra.site_target_for(db, d.org_id, d.environment_id)
+        except NimboraError as exc:
+            raise user_error(str(exc)) from exc
+
+    @activity.defn(name=ACT_SITE_PUBLISH)
+    async def site_publish(self, inp: DeployInput) -> AwsStarted:
+        settings = self.runtime.settings
+        async with self.runtime.db.sessionmaker() as db:
+            d, release = await self._load(db, inp.deployment_id, inp.org_id)
+            site = await self._site_target(db, d)
+            if site is None:
+                raise user_error("This environment is no longer hosted as a static site.")
+            image_ref, digest, version = release.image_ref, release.image_digest, release.version
+            await db.commit()
+        creds = await self._aws_session(site, d)
+        s3 = sts.client(settings, "s3", site.region, creds)
+        cloudfront = sts.client(settings, "cloudfront", "us-east-1", creds)
+        loop = asyncio.get_running_loop()
+
+        def progress() -> None:
+            loop.call_soon_threadsafe(activity.heartbeat)
+
+        try:
+            await asyncio.to_thread(
+                aws_sites.publish, settings, s3, image_ref=image_ref, digest=digest,
+                bucket=site.bucket, version=version, progress=progress,
+            )  # fmt: skip
+            await asyncio.to_thread(
+                aws_sites.point_distribution, cloudfront, distribution_id=site.distribution_id,
+                version=version, reference=f"nimbora-{inp.deployment_id}",
+            )  # fmt: skip
+        except aws_sites.SitePublishError as exc:
+            raise user_error(str(exc)) from exc
+        return AwsStarted(task_definition=f"releases/v{version}", url=site.url)
+
+    @activity.defn(name=ACT_SITE_WAIT)
+    async def site_wait(self, ref: ContainerRef) -> None:
+        settings = self.runtime.settings
+        version = int(ref.container.rsplit("v", 1)[1])
+        async with self.runtime.db.sessionmaker() as db:
+            d, _ = await self._load(db, ref.deployment_id, ref.org_id)
+            site = await self._site_target(db, d)
+            if site is None:
+                raise user_error("This environment is no longer hosted as a static site.")
+            await db.commit()
+        creds = await self._aws_session(site, d)
+        cloudfront = sts.client(settings, "cloudfront", "us-east-1", creds)
+        deadline = time.monotonic() + 30 * 60
+        while True:
+            activity.heartbeat()
+            if await asyncio.to_thread(
+                aws_sites.deployed, cloudfront, distribution_id=site.distribution_id,
+                version=version,
+            ):  # fmt: skip
+                return
+            if time.monotonic() > deadline:
+                raise user_error("CloudFront did not finish deploying within 30 minutes.")
+            await asyncio.sleep(settings.ecs_poll_seconds)
 
     async def _aws_target(self, db: AsyncSession, d: Deployment) -> infra.AwsTarget | None:
         try:
@@ -108,7 +175,9 @@ class DeploymentActivities:
         except NimboraError as exc:
             raise user_error(str(exc)) from exc
 
-    async def _aws_session(self, target: infra.AwsTarget, d: Deployment) -> sts.SessionCredentials:
+    async def _aws_session(
+        self, target: infra.AwsTarget | infra.SiteTarget, d: Deployment
+    ) -> sts.SessionCredentials:
         try:
             return await asyncio.to_thread(
                 sts.assume,
@@ -333,6 +402,8 @@ class DeploymentActivities:
         return [
             self.aws_deploy,
             self.aws_wait,
+            self.site_publish,
+            self.site_wait,
             self.prepare,
             self.start_container,
             self.switch_route,

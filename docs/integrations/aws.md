@@ -61,6 +61,10 @@ Trust policies name a role ARN. If your worker runs with that role's sessions (i
    instances named `nimbora-*`. Nimbora's role cannot read the passwords; only the ECS task
    execution role can, when it starts an app's task.
 
+   Template `4e-1` adds S3 buckets named `nimbora-site-*`, CloudFront distributions tagged
+   `managed-by=nimbora`, and lets the role read its own tags (verification uses the
+   `nimbora-template` tag from now on).
+
    Later increments add permissions in new template versions. To update, run the same
    `aws cloudformation deploy` command with the new template, then verify again.
 3. Paste the role ARN and choose **Verify connection**.
@@ -110,6 +114,23 @@ creates the password and stores it in Secrets Manager. On the next deployment th
 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGSSLMODE=require`, and `PGPASSWORD`. Deleting the
 database keeps a final snapshot.
 
+## 6. Static sites (Phase 4e)
+
+For environments whose builds are static (HTML, CSS, JavaScript), **Host as a static site on
+AWS** plans a private S3 bucket and a CloudFront distribution. Deploying uploads the release's
+files to `releases/v<N>/` and points CloudFront at them; rolling back points it at an earlier
+release. The site is served over HTTPS at `https://<id>.cloudfront.net/`. CloudFront takes a few
+minutes to deploy a new distribution.
+
+## 7. Drift
+
+Every day, and when someone chooses **Check for drift**, the worker compares each stack with AWS
+without changing anything. Differences are listed on the connection page and recorded in the
+audit log. **Plan again to restore** plans the stack with Nimbora's settings; it needs approval
+like any change.
+
+Redis (ElastiCache) is not available yet: it could not be tested.
+
 ## Manual verification checklist (real AWS)
 
 1. With `NIMBORA_AWS_PRINCIPAL_ARN` set and worker credentials in place, the Cloud page offers
@@ -141,3 +162,11 @@ database keeps a final snapshot.
     next deployment's app can connect using only the `PG*` variables.
 17. With the role's own session, `secretsmanager:GetSecretValue` on that secret is denied.
 18. Deleting the database leaves a snapshot named `nimbora-…-final-…`.
+19. After updating to `4e-1`, verifying records template `4e-1`.
+20. **Host as a static site**, deploy a static build: the CloudFront URL serves it over HTTPS;
+    the S3 object URL is denied; an HTTP request to the bucket is denied.
+21. Roll back: the old version is served after the invalidation finishes.
+22. A drift check right after applying any stack reports "Matches AWS" (if not, report the
+    listed attributes in an issue: they may need to join the not-drift list).
+23. Change a tag on the VPC in the console; the next check reports it; **Plan again to
+    restore** removes the change.

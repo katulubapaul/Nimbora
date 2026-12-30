@@ -340,6 +340,9 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+cloudfront = [
+    { name = "mypy-boto3-cloudfront" },
+]
 ecr = [
     { name = "mypy-boto3-ecr" },
 ]
@@ -1630,6 +1633,15 @@ wheels = [
 ]
 
 [[package]]
+name = "mypy-boto3-cloudfront"
+version = "1.45.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/25/e1/c73fc38c27c0a71e2eedc6971c4e53e68dc2a6289e41c74201af78f49012/mypy_boto3_cloudfront-1.45.3.tar.gz", hash = "sha256:b5dd534e9e190d116586449374c1e0312becd33ae1f3ba30ae09697ff8031918", size = 67265, upload-time = "2026-12-17T22:26:26.492Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ef/28/9169953bb97657ae23d02e8afea542ef07ce277c82f161612151844dc4b2/mypy_boto3_cloudfront-1.45.3-py3-none-any.whl", hash = "sha256:97f48a4e2388b513ff47d09702b2b6de735da2e3c99ffbdd40e9f634407b201d", size = 75394, upload-time = "2026-12-17T22:26:24.901Z" },
+]
+
+[[package]]
 name = "mypy-boto3-ecr"
 version = "1.45.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1766,7 +1778,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "bcrypt" },
-    { name = "boto3-stubs", extra = ["ecr", "ecs", "elbv2", "iam", "kms", "rds", "s3", "secretsmanager", "sts"] },
+    { name = "boto3-stubs", extra = ["cloudfront", "ecr", "ecs", "elbv2", "iam", "kms", "rds", "s3", "secretsmanager", "sts"] },
     { name = "cfn-lint" },
     { name = "httpx" },
     { name = "import-linter" },
@@ -1801,7 +1813,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "bcrypt", specifier = ">=5.1.0" },
-    { name = "boto3-stubs", extras = ["ecr", "ecs", "elbv2", "iam", "kms", "rds", "s3", "secretsmanager", "sts"], specifier = ">=1.45.8" },
+    { name = "boto3-stubs", extras = ["cloudfront", "ecr", "ecs", "elbv2", "iam", "kms", "rds", "s3", "secretsmanager", "sts"], specifier = ">=1.45.8" },
     { name = "cfn-lint", specifier = ">=1.64.0" },
     { name = "httpx", specifier = ">=0.29" },
     { name = "import-linter", specifier = ">=2.18" },

@@ -24,15 +24,19 @@ from nimbora.core.runtime import Runtime
 from nimbora.modules.audit import service as audit
 from nimbora.modules.audit.schemas import Actor
 from nimbora.modules.infra import service, tofu
-from nimbora.modules.infra.models import InfraPlan, InfraStack
+from nimbora.modules.infra.models import OPEN_PLAN_STATUSES, InfraPlan, InfraStack
 from nimbora.modules.infra.workflow_types import (
     ACT_APPLY,
+    ACT_DRIFT,
+    ACT_DRIFT_TARGETS,
     ACT_FAIL,
     ACT_PLAN,
     USER_FACING_ERROR,
     PlanFailure,
     PlanRef,
+    StackRef,
 )
+from nimbora.modules.orgs import service as orgs
 from nimbora.modules.providers import service as providers
 from nimbora.modules.providers.aws import sts
 
@@ -279,5 +283,110 @@ class InfraActivities:
             )  # fmt: skip
             await db.commit()
 
+    @activity.defn(name=ACT_DRIFT_TARGETS)
+    async def drift_targets(self) -> list[StackRef]:
+        """Every applied stack without an open plan, organization by organization (RLS)."""
+        refs: list[StackRef] = []
+        async with self.runtime.db.sessionmaker() as db:
+            for org_id in await orgs.all_org_ids(db):
+                await set_tenant(db, org_id)
+                open_stacks = select(InfraPlan.stack_id).where(
+                    InfraPlan.org_id == org_id, InfraPlan.status.in_(OPEN_PLAN_STATUSES)
+                )
+                rows = await db.execute(
+                    select(InfraStack.id).where(
+                        InfraStack.org_id == org_id,
+                        InfraStack.status.in_(("ready", "failed")),
+                        InfraStack.id.not_in(open_stacks),
+                    )
+                )
+                refs += [StackRef(str(sid), str(org_id)) for sid in rows.scalars()]
+                await db.commit()
+        return refs
+
+    @activity.defn(name=ACT_DRIFT)
+    async def check_drift(self, ref: StackRef) -> str:
+        org = uuid.UUID(ref.org_id)
+        async with self.runtime.db.sessionmaker() as db:
+            await set_tenant(db, org)
+            stack = await db.get(InfraStack, uuid.UUID(ref.stack_id))
+            if stack is None or stack.status not in ("ready", "failed") or not stack.spec:
+                return "skipped"
+            try:
+                conn = await providers.connection_for_infra(db, org, stack.connection_id)
+            except Exception as exc:
+                stack.drift_status, stack.drift_error = "error", str(exc)[:500]
+                stack.drift_checked_at = utcnow()
+                await db.commit()
+                return "error"
+            kind, spec = stack.kind, dict(stack.spec)
+            await db.commit()
+        status, drift, error = "error", [], None
+        try:
+            creds = await self._session(conn, ref.stack_id)
+            self.settings.infra_work_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(
+                prefix="drift-", dir=self.settings.infra_work_dir
+            ) as tmp:
+                ws = self._workspace(Path(tmp), stack, conn, spec)
+                env = tofu.environment(ws, creds, stack.region)
+                log = tofu.CappedLog(
+                    Path(tmp) / "drift.log", self.settings.infra_log_max_bytes,
+                    [creds.access_key_id, creds.secret_access_key, creds.session_token],
+                )  # fmt: skip
+                try:
+                    code, _ = await self._tofu(tofu.init_args(), ws, env, log)
+                    if code != 0:
+                        raise user_error("OpenTofu could not initialize.")
+                    # -lock=false: a read-only comparison must not block approved applies.
+                    args = [
+                        "plan",
+                        "-refresh-only",
+                        "-lock=false",
+                        "-input=false",
+                        "-no-color",
+                        "-detailed-exitcode",
+                        "-out=drift.tfplan",
+                    ]
+                    code, _ = await self._tofu(args, ws, env, log)
+                    if code == 1:
+                        raise user_error("OpenTofu could not compare the stack with AWS.")
+                    code, shown = await self._tofu(
+                        ["show", "-json", "-no-color", "drift.tfplan"], ws, env, log, capture=True
+                    )
+                    if code != 0:
+                        raise user_error("OpenTofu could not read the comparison.")
+                    drift = tofu.summarize_drift(
+                        shown,
+                        ignore=tofu.EMULATOR_DRIFT_IGNORES
+                        if self.settings.aws_endpoint_url
+                        else None,
+                    )
+                    status = "drifted" if drift else "in_sync"
+                finally:
+                    log.close()
+        except ApplicationError as exc:
+            error = str(exc)[:500]
+        async with self.runtime.db.sessionmaker() as db:
+            await set_tenant(db, org)
+            row = await db.get(InfraStack, uuid.UUID(ref.stack_id))
+            if row is None:
+                return "skipped"
+            was = row.drift_status
+            row.drift_status, row.drift, row.drift_error = status, drift, error
+            row.drift_checked_at = utcnow()
+            if status == "drifted" and was != "drifted":
+                audit.record(
+                    db, meta=_META, actor=_SYSTEM, org_id=org, action="infra.drift_detected",
+                    target_type="infra_stack", target_id=row.id,
+                    metadata={
+                        "stack": service.stack_name(row),
+                        "resources": [d["address"] for d in drift],
+                    },
+                )  # fmt: skip
+            await db.commit()
+        _log.info("drift_checked", stack=ref.stack_id, status=status, kind=kind)
+        return status
+
     def all(self) -> list[object]:
-        return [self.plan, self.apply, self.mark_failed]
+        return [self.plan, self.apply, self.mark_failed, self.drift_targets, self.check_drift]
