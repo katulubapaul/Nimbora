@@ -65,6 +65,7 @@ class ProviderActivities:
             external_id = c.external_id
             bucket = templates.state_bucket_name(templates.account_of(inp.role_arn), c.id)
             region = c.default_region
+            execution_role = templates.execution_role_name(c.id)
             await db.commit()
         try:
             result = await asyncio.to_thread(
@@ -74,6 +75,7 @@ class ProviderActivities:
                 external_id=external_id,
                 session_name=f"nimbora-verify-{uuid.UUID(inp.connection_id).hex[:12]}",
                 state_bucket=bucket,
+                execution_role=execution_role,
                 region=region,
             )
             ok, message = True, None
@@ -91,10 +93,13 @@ class ProviderActivities:
             if ok and result is not None:
                 c.status, c.last_error, c.verified_at = "verified", None, now
                 c.account_id = result.account_id
-                # Only the 4b+ template creates the state bucket, so its presence identifies it.
+                # Each template version adds a resource the role can see: 4b the state bucket,
+                # 4c the task execution role. Their presence identifies the deployed version.
                 c.template_version = (
-                    templates.TEMPLATE_VERSION if result.state_bucket_ok else "4a-1"
-                )
+                    "4c-1" if result.execution_role_ok
+                    else "4b-1" if result.state_bucket_ok
+                    else "4a-1"
+                )  # fmt: skip
             else:
                 c.status, c.last_error = "failed", message
             self._record(db, c, ok, message)

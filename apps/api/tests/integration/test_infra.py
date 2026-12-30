@@ -219,7 +219,7 @@ async def test_plan_approve_apply_and_destroy(i: Infra) -> None:
     assert (stack["name"], stack["status"], stack["spec"]) == (
         "network-eu-west-1",
         "ready",
-        {"cidr_block": "10.50.0.0/16"},
+        {"cidr_block": "10.50.0.0/16", "load_balancer": False},
     )
     assert stack["outputs"]["vpc_id"] == vpc["VpcId"]
     assert len(stack["outputs"]["public_subnet_ids"]) == 2

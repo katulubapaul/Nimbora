@@ -474,6 +474,7 @@ export async function planNetwork(
   const result = await api.post(`${infraPath(org)}/network-plans`, planSchema, {
     connection_id: connection,
     ...input.data,
+    load_balancer: fd.get("load_balancer") === "on",
   });
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
@@ -508,4 +509,27 @@ export async function decidePlan(
   return success(
     { approve: "Approved. Applying now.", reject: "Rejected.", discard: "Discarded." }[decision],
   );
+}
+
+// --- apps on ECS (Phase 4c) ---------------------------------------------------------------------
+
+export async function runOnAws(
+  org: string,
+  project: string,
+  env: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const [connection, region] = String(fd.get("target") ?? "").split("|");
+  if (!connection || !region) return { status: "error", message: "Choose where to run it." };
+  const api = await sessionApi();
+  const result = await api.post(`${infraPath(org)}/service-plans`, planSchema, {
+    connection_id: connection,
+    region,
+    project,
+    environment: env,
+  });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/infra/plans/${result.data.id}`);
 }

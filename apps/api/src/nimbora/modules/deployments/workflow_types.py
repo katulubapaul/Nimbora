@@ -12,6 +12,9 @@ ACT_FINISH = "deployments.mark_succeeded"
 ACT_FAIL = "deployments.mark_failed"
 ACT_REMOVE = "deployments.remove_container"
 ACT_TEARDOWN = "deployments.teardown"
+ACT_AWS_DEPLOY = "deployments.aws_deploy"
+ACT_AWS_WAIT = "deployments.aws_wait"
+TARGET_LOCAL, TARGET_AWS = "local", "aws"
 USER_FACING_ERROR = "UserFacingError"
 
 
@@ -30,7 +33,14 @@ class Started:
 class ContainerRef:
     deployment_id: str
     org_id: str
-    container: str
+    container: str  # container name (local) or task definition ARN (AWS)
+    url: str = ""  # set for AWS targets; local URLs come from the hostname scheme
+
+
+@dataclass(frozen=True)
+class AwsStarted:
+    task_definition: str
+    url: str
 
 
 @dataclass(frozen=True)

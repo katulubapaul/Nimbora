@@ -37,6 +37,18 @@ class NetworkPlanIn(BaseModel):
     connection_id: uuid.UUID
     region: Region
     cidr_block: Cidr = "10.40.0.0/16"
+    load_balancer: bool = False
+
+
+class ServicePlanIn(BaseModel):
+    """Run an environment on ECS behind the network's load balancer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: uuid.UUID
+    region: Region
+    project: Annotated[str, StringConstraints(max_length=50)]
+    environment: Annotated[str, StringConstraints(max_length=50)]
 
 
 class DestroyPlanIn(BaseModel):
@@ -57,8 +69,10 @@ class StackOut(BaseModel):
     id: uuid.UUID
     name: str
     connection_id: uuid.UUID
-    kind: Literal["network"]
+    kind: Literal["network", "service"]
     region: str
+    environment_id: uuid.UUID | None = None
+    listener_port: int | None = None
     status: Literal["empty", "ready", "failed", "destroyed"]
     spec: dict[str, Any]
     outputs: dict[str, Any]

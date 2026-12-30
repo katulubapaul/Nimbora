@@ -95,6 +95,8 @@ enforces what it can.
 - OpenTofu (Phase 4b) runs only Nimbora's own modules, installs providers only from the worker
   image's mirror against the committed lock file, and gets only the job's STS session. Saved
   plans are applied exactly, after approval by someone other than the requester.
+- Apps on ECS (Phase 4c) run with no task role, pinned image digests, all Linux capabilities
+  dropped, and a security group that admits only the load balancer.
 - Cloud access (Phase 4) uses only roles assumed with a Nimbora-generated external ID and
   15-minute sessions. Customer credentials are never stored. Only the worker holds Nimbora's own
   AWS credentials, and the API cannot import AWS SDK code.

@@ -13,3 +13,19 @@ output "private_subnet_ids" {
 output "availability_zones" {
   value = local.azs
 }
+
+output "load_balancer_arn" {
+  value = var.load_balancer ? aws_lb.apps[0].arn : null
+}
+
+output "load_balancer_dns_name" {
+  value = var.load_balancer ? aws_lb.apps[0].dns_name : null
+}
+
+output "load_balancer_security_group_id" {
+  value = var.load_balancer ? aws_security_group.alb[0].id : null
+}
+
+output "cluster_arn" {
+  value = var.load_balancer ? aws_ecs_cluster.apps[0].arn : null
+}

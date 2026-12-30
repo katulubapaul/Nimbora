@@ -21,3 +21,9 @@ variable "cidr_block" {
     error_message = "Use a /16 to /20 network."
   }
 }
+
+variable "load_balancer" {
+  type        = bool
+  default     = false
+  description = "Internet-facing load balancer and ECS cluster for apps (Phase 4c)."
+}

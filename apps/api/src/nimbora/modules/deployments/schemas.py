@@ -62,3 +62,6 @@ class EnvironmentStatusOut(BaseModel):
     last_deployment: DeploymentOut | None
     deployments_enabled: bool
     reason: str | None = None
+    target: Literal["local", "aws"] = "local"
+    target_region: str | None = None
+    target_stack_id: uuid.UUID | None = None

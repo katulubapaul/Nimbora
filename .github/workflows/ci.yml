@@ -42,6 +42,7 @@ jobs:
       NIMBORA_TEST_CADDY: /tmp/caddy/caddy
       NIMBORA_TEST_TOFU: /tmp/tofu/tofu
       NIMBORA_TEST_TOFU_MIRROR: /tmp/tofu-mirror
+      NIMBORA_TEST_REGISTRY: /tmp/registry/registry
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +66,13 @@ jobs:
           tar -xzf tofu_${V}_linux_amd64.tar.gz tofu
           cd "$GITHUB_WORKSPACE/apps/api/src/nimbora/modules/infra/tofu_modules/aws_network"
           /tmp/tofu/tofu providers mirror -platform=linux_amd64 /tmp/tofu-mirror
+      - name: Install the registry (ECS deployment tests copy images from a real registry)
+        run: |
+          V=3.1.5
+          mkdir -p /tmp/registry && cd /tmp/registry
+          curl -fsSLO https://github.com/distribution/distribution/releases/download/v$V/registry_${V}_linux_amd64.tar.gz
+          echo "7f3a513972b879e16d3dda6f95699b71504c953f27516894c76c025472c1808b  registry_${V}_linux_amd64.tar.gz" | sha256sum -c -
+          tar -xzf registry_${V}_linux_amd64.tar.gz registry
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .

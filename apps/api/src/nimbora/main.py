@@ -37,8 +37,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runtime = Runtime.create(settings)
         app.state.runtime = runtime
-        deployments.configure_events(settings, runtime.temporal)
+        # infra first: it may refuse a deletion before deployments start tearing anything down.
         infra.configure_events()
+        deployments.configure_events(settings, runtime.temporal)
         log.info("startup", version=__version__, environment=settings.environment)
         try:
             yield

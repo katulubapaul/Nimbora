@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 import uuid
 
 from sqlalchemy import select
@@ -13,11 +14,14 @@ from temporalio.exceptions import ApplicationError
 
 from nimbora.core.db import utcnow
 from nimbora.core.deps import set_tenant
+from nimbora.core.errors import NimboraError
 from nimbora.core.runtime import Runtime
-from nimbora.modules.deployments import service
+from nimbora.modules.deployments import aws_ecs, aws_images, service
 from nimbora.modules.deployments.agent_client import AgentClient, AgentError
 from nimbora.modules.deployments.models import Deployment, EnvironmentRuntime, Release
 from nimbora.modules.deployments.workflow_types import (
+    ACT_AWS_DEPLOY,
+    ACT_AWS_WAIT,
     ACT_FAIL,
     ACT_FINISH,
     ACT_PREPARE,
@@ -26,15 +30,20 @@ from nimbora.modules.deployments.workflow_types import (
     ACT_ROUTE,
     ACT_START,
     ACT_TEARDOWN,
+    TARGET_AWS,
+    TARGET_LOCAL,
     USER_FACING_ERROR,
+    AwsStarted,
     ContainerRef,
     DeployInput,
     Failure,
     Started,
     TeardownInput,
 )
+from nimbora.modules.infra import service as infra
 from nimbora.modules.orgs import service as orgs
 from nimbora.modules.projects import service as projects
+from nimbora.modules.providers.aws import sts
 
 FINAL = ("succeeded", "failed", "rejected", "canceled")
 
@@ -81,14 +90,122 @@ class DeploymentActivities:
         return d, release
 
     @activity.defn(name=ACT_PREPARE)
-    async def prepare(self, inp: DeployInput) -> None:
+    async def prepare(self, inp: DeployInput) -> str:
+        """Mark the deployment running and say where it goes: the local host or AWS."""
         async with self.runtime.db.sessionmaker() as db:
             d, _ = await self._load(db, inp.deployment_id, inp.org_id)
             if d.status in FINAL:
                 raise user_error(f"This deployment is already {d.status}.")
+            target = await self._aws_target(db, d)
             d.status = "running"
             d.started_at = d.started_at or utcnow()
             await db.commit()
+        return TARGET_AWS if target is not None else TARGET_LOCAL
+
+    async def _aws_target(self, db: AsyncSession, d: Deployment) -> infra.AwsTarget | None:
+        try:
+            return await infra.aws_target_for(db, d.org_id, d.environment_id)
+        except NimboraError as exc:
+            raise user_error(str(exc)) from exc
+
+    async def _aws_session(self, target: infra.AwsTarget, d: Deployment) -> sts.SessionCredentials:
+        try:
+            return await asyncio.to_thread(
+                sts.assume,
+                self.runtime.settings,
+                role_arn=target.connection.role_arn,
+                external_id=target.connection.external_id,
+                session_name=f"nimbora-deploy-{d.id.hex[:16]}",
+            )
+        except sts.VerificationError as exc:
+            raise user_error(str(exc)) from exc
+        except sts.TransientError as exc:
+            raise ApplicationError("AWS unreachable", type="AwsUnavailable") from exc
+
+    @activity.defn(name=ACT_AWS_DEPLOY)
+    async def aws_deploy(self, inp: DeployInput) -> AwsStarted:
+        """Copy the image into ECR, register a task definition, and update the service."""
+        settings = self.runtime.settings
+        async with self.runtime.db.sessionmaker() as db:
+            d, release = await self._load(db, inp.deployment_id, inp.org_id)
+            target = await self._aws_target(db, d)
+            if target is None:
+                raise user_error("This environment no longer runs on AWS.")
+            image_ref, digest, port, version = (
+                release.image_ref, release.image_digest, release.port, release.version,
+            )  # fmt: skip
+            await db.commit()
+        creds = await self._aws_session(target, d)
+        ecr = sts.client(settings, "ecr", target.region, creds)
+        ecs = sts.client(settings, "ecs", target.region, creds)
+        loop = asyncio.get_running_loop()
+
+        def progress() -> None:  # called from the copy thread; heartbeats belong on the loop
+            loop.call_soon_threadsafe(activity.heartbeat)
+
+        try:
+            copied = await asyncio.to_thread(
+                aws_images.copy_release_image, settings, ecr, image_ref=image_ref, digest=digest,
+                repository=target.repository_name, tag=f"r{version}", progress=progress,
+            )  # fmt: skip
+        except aws_images.ImageCopyError as exc:
+            raise user_error(str(exc)) from exc
+        if copied.user.split(":")[0] in ("", "root", "0"):
+            raise user_error(
+                "The image runs as root. Nimbora only runs images with a non-root USER."
+            )
+        try:
+            task_definition = await asyncio.to_thread(
+                aws_ecs.register_task_definition, ecs, family=target.task_family,
+                image=f"{target.repository_url}@{digest}", port=port,
+                execution_role_arn=target.connection.execution_role_arn,
+                log_group=target.log_group, region=target.region, release_version=version,
+            )  # fmt: skip
+            await asyncio.to_thread(
+                aws_ecs.update_service, ecs, cluster=target.cluster_arn,
+                service=target.service_name, task_definition=task_definition,
+                target_group_arn=target.target_group_arn, port=port,
+            )  # fmt: skip
+        except aws_ecs.EcsError as exc:
+            raise user_error(str(exc)) from exc
+        async with self.runtime.db.sessionmaker() as db:
+            row, _ = await self._load(db, inp.deployment_id, inp.org_id)
+            row.container = task_definition[:120]
+            await db.commit()
+        return AwsStarted(task_definition=task_definition, url=target.url)
+
+    @activity.defn(name=ACT_AWS_WAIT)
+    async def aws_wait(self, ref: ContainerRef) -> None:
+        settings = self.runtime.settings
+        async with self.runtime.db.sessionmaker() as db:
+            d, _ = await self._load(db, ref.deployment_id, ref.org_id)
+            target = await self._aws_target(db, d)
+            if target is None:
+                raise user_error("This environment no longer runs on AWS.")
+            await db.commit()
+        creds = await self._aws_session(target, d)
+        ecs = sts.client(settings, "ecs", target.region, creds)
+        deadline = time.monotonic() + settings.ecs_rollout_timeout_seconds
+        while True:
+            activity.heartbeat()
+            state = await asyncio.to_thread(
+                aws_ecs.rollout, ecs, cluster=target.cluster_arn, service=target.service_name,
+                task_definition=ref.container,
+            )  # fmt: skip
+            if state.state == "completed":
+                return
+            if state.state == "failed":
+                raise user_error(
+                    "The new release did not become healthy on ECS, so ECS kept the previous one."
+                    + (f" ECS said: {state.reason}" if state.reason else "")
+                )
+            if time.monotonic() > deadline:
+                raise user_error(
+                    f"The new release did not become healthy within "
+                    f"{settings.ecs_rollout_timeout_seconds // 60} minutes. ECS keeps trying; "
+                    "check the service in the AWS console."
+                )
+            await asyncio.sleep(settings.ecs_poll_seconds)
 
     @activity.defn(name=ACT_START)
     async def start_container(self, inp: DeployInput) -> Started:
@@ -155,7 +272,7 @@ class DeploymentActivities:
     async def mark_succeeded(self, ref: ContainerRef) -> None:
         async with self.runtime.db.sessionmaker() as db:
             d, release = await self._load(db, ref.deployment_id, ref.org_id)
-            _, url = await self._host(db, d)
+            url = ref.url or (await self._host(db, d))[1]
             d.status = "succeeded"
             d.error = None
             d.finished_at = utcnow()
@@ -209,6 +326,8 @@ class DeploymentActivities:
 
     def all(self) -> list[object]:
         return [
+            self.aws_deploy,
+            self.aws_wait,
             self.prepare,
             self.start_container,
             self.switch_route,

@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { ActionForm, Field } from "@/components/form";
+import { ActionForm, CheckboxField, Field } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ApiClient } from "@/lib/api/client";
@@ -21,7 +21,7 @@ function ids(value: unknown): string {
   return Array.isArray(value) ? value.join(", ") : typeof value === "string" ? value : "—";
 }
 
-/** The networks Nimbora manages in this AWS account, one per region. */
+/** The networks Nimbora manages in this AWS account (one per region) and the apps in them. */
 export async function Networks({ api, org, connection }: { api: ApiClient; org: Org; connection: Connection }) {
   const stacks = unwrap(
     await api.get(`/api/v1/orgs/${seg(org.slug)}/infra/stacks`, stackSchema.array(), {
@@ -33,10 +33,11 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Networks</CardTitle>
+        <CardTitle>Networks and apps</CardTitle>
         <CardDescription>
           A private network (VPC) per region, with public and private subnets in two availability
-          zones and no NAT gateway. Every change is planned first and applied only after approval.
+          zones and no NAT gateway, optionally with a load balancer for apps. Every change is
+          planned first and applied only after approval.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
@@ -48,7 +49,7 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                 <li key={s.id} className="space-y-2 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2">
-                      <span className="font-medium">{s.region}</span>
+                      <span className="font-medium">{s.kind === "network" ? `Network ${s.region}` : `App ${s.name.replace(/^service-/, "")}`}</span>
                       <Badge variant={variant}>{label}</Badge>
                       {typeof s.spec.cidr_block === "string" && (
                         <span className="font-mono text-xs text-muted-foreground">{s.spec.cidr_block}</span>
@@ -60,7 +61,12 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                       </Link>
                     )}
                   </div>
-                  {s.status === "ready" && (
+                  {s.status === "ready" && s.kind === "service" && (
+                    <p className="text-muted-foreground">
+                      ECS on Fargate in {s.region}, load balancer port {s.listener_port} (HTTP only).
+                    </p>
+                  )}
+                  {s.status === "ready" && s.kind === "network" && (
                     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
                       <dt>VPC</dt>
                       <dd>{ids(s.outputs.vpc_id)}</dd>
@@ -68,11 +74,15 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                       <dd>{ids(s.outputs.public_subnet_ids)}</dd>
                       <dt>Private subnets</dt>
                       <dd>{ids(s.outputs.private_subnet_ids)}</dd>
+                      <dt>Load balancer</dt>
+                      <dd>{ids(s.outputs.load_balancer_dns_name) || "none"}</dd>
                     </dl>
                   )}
                   {canPlan && (s.status === "ready" || s.status === "failed") && !s.open_plan_id && (
                     <details>
-                      <summary className="cursor-pointer text-destructive">Destroy this network</summary>
+                      <summary className="cursor-pointer text-destructive">
+                        {s.kind === "network" ? "Destroy this network" : "Remove this app from AWS"}
+                      </summary>
                       <div className="mt-2 max-w-sm">
                         <ActionForm
                           action={planDestroy.bind(null, org.slug, s.id)}
@@ -106,6 +116,11 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                   defaultValue="10.40.0.0/16"
                   hint="A private /16 to /20 range that does not overlap your other networks."
                   required
+                />
+                <CheckboxField
+                  name="load_balancer"
+                  label="Load balancer for apps (about $16 per month, needed to run apps on AWS)"
+                  defaultChecked={connection.apps_ready}
                 />
               </ActionForm>
             </div>

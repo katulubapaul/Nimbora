@@ -27,6 +27,7 @@ from nimbora.modules.builds import service as builds
 from nimbora.modules.deployments.models import Deployment, EnvironmentRuntime, Release
 from nimbora.modules.deployments.schemas import DeploymentOut, EnvironmentStatusOut, ReleaseOut
 from nimbora.modules.deployments.workflow_types import DeployInput, TeardownInput
+from nimbora.modules.infra import service as infra
 from nimbora.modules.orgs.permissions import Permission
 from nimbora.modules.orgs.schemas import OrgContext
 from nimbora.modules.projects import service as projects
@@ -95,10 +96,22 @@ async def environment_status(
             .limit(1)
         )
     ).scalar_one_or_none()
-    ok, reason = enabled(settings)
+    kind, region, stack_id = await infra.environment_target(db, ctx.org_id, env.id)
+    if kind == "aws":
+        try:
+            target = await infra.aws_target_for(db, ctx.org_id, env.id)
+            ok, reason, url = True, None, target.url if target else ""
+        except NimboraError as exc:
+            ok, reason, url = False, str(exc), ""
+    else:
+        ok, reason = enabled(settings)
+        url = url_for(settings, hostname(settings, ctx.org_slug, project.slug, env.name))
     return EnvironmentStatusOut(
         environment_id=env.id,
-        url=url_for(settings, hostname(settings, ctx.org_slug, project.slug, env.name)),
+        url=url,
+        target=kind,  # type: ignore[arg-type]
+        target_region=region,
+        target_stack_id=stack_id,
         live_release=ReleaseOut.model_validate(live) if live else None,
         last_deployment=await _out(db, last) if last else None,
         deployments_enabled=ok,
@@ -174,10 +187,12 @@ async def request_deployment(
     temporal: TemporalConnection,
     meta: RequestMeta,
 ) -> DeploymentOut:
-    ok, reason = enabled(settings)
-    if not ok:
-        raise DeploymentsNotConfiguredError(reason)
     project, env = await _env(db, ctx, project_slug, env_name)
+    # AWS environments deploy through the worker's AWS session; local ones need the agent.
+    if await infra.aws_target_for(db, ctx.org_id, env.id) is None:
+        ok, reason = enabled(settings)
+        if not ok:
+            raise DeploymentsNotConfiguredError(reason)
     await temporal.client()  # fail early if workflows are down
 
     # Serialize deployments per environment.

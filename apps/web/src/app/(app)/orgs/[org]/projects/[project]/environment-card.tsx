@@ -4,8 +4,10 @@ import { Badge } from "@/components/ui/badge";
 import type { ApiClient } from "@/lib/api/client";
 import { seg } from "@/lib/api/client";
 import {
+  connectionSchema,
   deploymentSchema,
   environmentStatusSchema,
+  stackSchema,
   pageSchema,
   releaseSchema,
   type Build,
@@ -15,7 +17,7 @@ import {
 } from "@/lib/api/schemas";
 import { unwrap } from "@/lib/api/server";
 
-import { decideDeployment, deployBuildAction, rollbackTo } from "../../actions";
+import { decideDeployment, deployBuildAction, rollbackTo, runOnAws } from "../../actions";
 
 export const deploymentStatusVariant = {
   pending_approval: "outline",
@@ -85,10 +87,32 @@ export async function EnvironmentDeployments({
     (d) => d.status === "pending_approval",
   );
   const last = status.last_deployment;
+  const canRunOnAws = org.permissions.includes("infra:write") && status.target === "local";
+  // Where this environment could run on AWS: networks with a load balancer on app-ready accounts.
+  const awsTargets = canRunOnAws
+    ? await (async () => {
+        const orgBase = `/api/v1/orgs/${seg(org.slug)}`;
+        const [conns, stacks] = await Promise.all([
+          api.get(`${orgBase}/cloud/connections`, pageSchema(connectionSchema), { query: { limit: 100 } }),
+          api.get(`${orgBase}/infra/stacks`, stackSchema.array()),
+        ]);
+        if (!conns.ok || !stacks.ok) return [];
+        const ready = new Map(conns.data.items.filter((c) => c.apps_ready).map((c) => [c.id, c.name]));
+        return stacks.data
+          .filter((s) => s.kind === "network" && s.status === "ready" && s.outputs.load_balancer_arn && ready.has(s.connection_id))
+          .map((s) => ({ value: `${s.connection_id}|${s.region}`, label: `${ready.get(s.connection_id)} · ${s.region}` }));
+      })()
+    : [];
 
   return (
     <div className="space-y-3 text-sm">
       <AutoRefresh active={active} />
+      {status.target === "aws" && (
+        <p className="text-muted-foreground">
+          Runs on AWS (ECS Fargate, {status.target_region}). The address is plain HTTP until custom
+          domains with HTTPS arrive.
+        </p>
+      )}
       {!status.deployments_enabled ? (
         <p className="text-muted-foreground">
           {status.reason ?? "Deployments are not configured."}
@@ -160,6 +184,21 @@ export async function EnvironmentDeployments({
               </p>
             ))}
         </>
+      )}
+
+      {awsTargets.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium">Run on AWS instead</summary>
+          <div className="mt-2 space-y-2">
+            <p className="text-muted-foreground">
+              Plans the AWS resources for this environment (image repository, logs, load balancer
+              port, ECS service). After approval, deployments go to AWS.
+            </p>
+            <ActionForm inline action={runOnAws.bind(null, org.slug, projectSlug, env.name)} submitLabel="Plan">
+              <SelectField name="target" label="Account and region" options={awsTargets} defaultValue={awsTargets[0]!.value} />
+            </ActionForm>
+          </div>
+        </details>
       )}
 
       {pending.length > 0 && (

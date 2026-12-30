@@ -64,6 +64,9 @@ class ConnectionOut(BaseModel):
     infra_ready: bool = Field(
         default=False, description="Verified with a role that can run infrastructure plans."
     )
+    apps_ready: bool = Field(
+        default=False, description="Verified with a role that can run apps on ECS (4c+)."
+    )
     created_at: datetime
     updated_at: datetime
 

@@ -208,7 +208,19 @@ All paths are under `/orgs/{org}/infra`. The API never runs OpenTofu; the worker
 
 Deleting a cloud connection answers `409` while any of its stacks holds resources.
 
-### Phase 4c–4d (planned)
+## Phase 4c (implemented): apps on ECS
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/orgs/{org}/infra/network-plans` | `infra:write` | new field `load_balancer` (bool); `409` when turning it off while apps run |
+| POST | `/orgs/{org}/infra/service-plans` | `infra:write` | `{connection_id, region, project, environment}` → `202` plan for the environment's service stack. `409` without a ready network with a load balancer, or with a role older than `4c-1` |
+| GET | `/orgs/{org}/projects/{p}/environments/{e}/status` | `environment:read` | adds `target` (`local`/`aws`), `target_region`, `target_stack_id`; `url` is the load balancer address for AWS |
+
+Deployments use the same endpoints as 3c. For AWS environments they do not need the deploy
+agent. Stacks now have `kind` `network` or `service`, plus `environment_id` and `listener_port`.
+Deleting an environment that runs on AWS answers `409` until its service stack is destroyed.
+
+### Phase 4d (planned)
 ```
 GET/POST /api/v1/orgs/{org}/.../environments/{env}/resources
 POST   /api/v1/orgs/{org}/.../environments/{env}/plans  → 202
