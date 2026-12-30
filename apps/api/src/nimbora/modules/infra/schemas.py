@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 PlanStatus = Literal[
     "planning", "no_changes", "awaiting_approval", "applying", "applied", "failed", "rejected",
@@ -51,6 +51,18 @@ class ServicePlanIn(BaseModel):
     environment: Annotated[str, StringConstraints(max_length=50)]
 
 
+class PostgresPlanIn(BaseModel):
+    """A PostgreSQL database for an environment that runs on AWS."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project: Annotated[str, StringConstraints(max_length=50)]
+    environment: Annotated[str, StringConstraints(max_length=50)]
+    instance_class: Literal["db.t4g.micro", "db.t4g.small", "db.t4g.medium"] = "db.t4g.micro"
+    storage_gb: Annotated[int, Field(ge=20, le=1000)] = 20
+    engine_version: Literal["16", "17"] = "17"
+
+
 class DestroyPlanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -69,7 +81,7 @@ class StackOut(BaseModel):
     id: uuid.UUID
     name: str
     connection_id: uuid.UUID
-    kind: Literal["network", "service"]
+    kind: Literal["network", "service", "postgres"]
     region: str
     environment_id: uuid.UUID | None = None
     listener_port: int | None = None

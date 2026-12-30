@@ -33,6 +33,7 @@ REDIS_URL = os.environ.get("NIMBORA_TEST_REDIS_URL")
 API_ROOT = Path(__file__).resolve().parents[2]
 APP_ROLE = "nimbora_it_app"
 APP_PASSWORD = "nimbora_it_app"  # test-only role in a throwaway database
+
 TABLES = (
     "infra_plans, infra_stacks, cloud_connections, environment_runtime, deployments, releases, builds, app_detections, source_snapshots, project_sources, webhook_deliveries, github_installations, "
     "audit_events, environments, projects, api_tokens, invitations, memberships, "

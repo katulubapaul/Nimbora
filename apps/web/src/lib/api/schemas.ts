@@ -369,6 +369,7 @@ export const connectionSchema = z.object({
   template_version: z.string().nullable(),
   infra_ready: z.boolean(),
   apps_ready: z.boolean(),
+  databases_ready: z.boolean(),
   created_at: timestamp,
   updated_at: timestamp,
 });
@@ -389,7 +390,7 @@ export const stackSchema = z.object({
   id: z.string(),
   name: z.string(),
   connection_id: z.string(),
-  kind: z.enum(["network", "service"]),
+  kind: z.enum(["network", "service", "postgres"]),
   region: z.string(),
   environment_id: z.string().nullable(),
   listener_port: z.number().nullable(),

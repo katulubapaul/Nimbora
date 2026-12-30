@@ -24,10 +24,38 @@ def _code(exc: ClientError) -> str:
     return str(exc.response.get("Error", {}).get("Code", ""))
 
 
+@dataclass(frozen=True, slots=True)
+class Database:
+    host: str
+    port: int
+    name: str
+    username: str
+    secret_arn: str
+
+
+def database_environment(db: Database) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Plain settings and ECS secrets for the app. ECS reads the password from Secrets Manager
+    when the task starts, so it never appears in the task definition, Nimbora, or OpenTofu."""
+    plain = [
+        {"name": "PGHOST", "value": db.host},
+        {"name": "PGPORT", "value": str(db.port)},
+        {"name": "PGDATABASE", "value": db.name},
+        {"name": "PGUSER", "value": db.username},
+        {"name": "PGSSLMODE", "value": "require"},
+    ]
+    secrets = [{"name": "PGPASSWORD", "valueFrom": f"{db.secret_arn}:password::"}]
+    return plain, secrets
+
+
 def register_task_definition(
     ecs: Any, *, family: str, image: str, port: int, execution_role_arn: str, log_group: str,
-    region: str, release_version: int,
+    region: str, release_version: int, database: Database | None = None,
 ) -> str:  # fmt: skip
+    environment = [{"name": "PORT", "value": str(port)}]
+    secrets: list[dict[str, str]] = []
+    if database is not None:
+        plain, secrets = database_environment(database)
+        environment += plain
     try:
         out = ecs.register_task_definition(
             family=family,
@@ -43,7 +71,8 @@ def register_task_definition(
                     "image": image,  # repository@sha256:… — pinned to the release
                     "essential": True,
                     "portMappings": [{"containerPort": port, "protocol": "tcp"}],
-                    "environment": [{"name": "PORT", "value": str(port)}],
+                    "environment": environment,
+                    "secrets": secrets,
                     "logConfiguration": {
                         "logDriver": "awslogs",
                         "options": {

@@ -57,6 +57,10 @@ Trust policies name a role ARN. If your worker runs with that role's sessions (i
    repositories and write to `/nimbora/*` log groups) and lets Nimbora's role manage load
    balancers, ECS, ECR, and logs named `nimbora-*`, plus security groups in its networks.
 
+   Template `4d-1` adds a KMS key for database passwords and lets Nimbora's role manage RDS
+   instances named `nimbora-*`. Nimbora's role cannot read the passwords; only the ECS task
+   execution role can, when it starts an app's task.
+
    Later increments add permissions in new template versions. To update, run the same
    `aws cloudformation deploy` command with the new template, then verify again.
 3. Paste the role ARN and choose **Verify connection**.
@@ -98,6 +102,14 @@ The app is reachable at `http://<load balancer DNS name>:<port>/`. It is **plain
 custom domains with HTTPS arrive in Phase 5. Tasks run in public subnets with public IPs (there
 is no NAT gateway) and accept traffic only from the load balancer.
 
+## 5. Databases (Phase 4d)
+
+On an environment that runs on AWS, **Add PostgreSQL** plans an RDS instance in the network's
+private subnets (encrypted, not public, 7-day backups, about $13 per month for micro). AWS
+creates the password and stores it in Secrets Manager. On the next deployment the app receives
+`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGSSLMODE=require`, and `PGPASSWORD`. Deleting the
+database keeps a final snapshot.
+
 ## Manual verification checklist (real AWS)
 
 1. With `NIMBORA_AWS_PRINCIPAL_ARN` set and worker credentials in place, the Cloud page offers
@@ -125,3 +137,7 @@ is no NAT gateway) and accept traffic only from the load balancer.
 14. Deploy a build whose app exits at startup: the deployment fails, ECS rolls back, and the URL
     still serves the previous release.
 15. The task has no task role, and its security group admits only the load balancer.
+16. After updating to `4d-1`, **Add PostgreSQL** creates an instance with a managed secret; the
+    next deployment's app can connect using only the `PG*` variables.
+17. With the role's own session, `secretsmanager:GetSecretValue` on that secret is denied.
+18. Deleting the database leaves a snapshot named `nimbora-…-final-…`.

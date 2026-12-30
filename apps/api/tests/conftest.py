@@ -15,6 +15,9 @@ from nimbora.main import create_app
 UNREACHABLE_DB = "postgresql+asyncpg://nimbora:nimbora@127.0.0.1:1/nimbora"
 UNREACHABLE_REDIS = "redis://127.0.0.1:1/0"
 
+# Shared fixtures for the ECS and database tests (pytest allows plugins only here).
+pytest_plugins = ["tests.integration.ecs_fixtures"]
+
 SettingsFactory = Callable[..., Settings]
 
 

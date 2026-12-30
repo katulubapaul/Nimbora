@@ -67,6 +67,9 @@ class ConnectionOut(BaseModel):
     apps_ready: bool = Field(
         default=False, description="Verified with a role that can run apps on ECS (4c+)."
     )
+    databases_ready: bool = Field(
+        default=False, description="Verified with a role that can create databases (4d+)."
+    )
     created_at: datetime
     updated_at: datetime
 

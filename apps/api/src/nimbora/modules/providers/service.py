@@ -37,6 +37,9 @@ def _out(c: CloudConnection) -> ConnectionOut:
     out = ConnectionOut.model_validate(c)
     out.infra_ready = c.status == "verified" and templates.supports_infra(c.template_version)
     out.apps_ready = c.status == "verified" and templates.supports_ecs(c.template_version)
+    out.databases_ready = c.status == "verified" and templates.supports_databases(
+        c.template_version
+    )
     return out
 
 
@@ -53,6 +56,8 @@ class InfraConnection:
     state_bucket: str
     execution_role_arn: str  # ECS task execution role (template 4c+)
     default_region: str
+    secrets_key_alias: str  # KMS alias for database passwords (template 4d+)
+    databases_ready: bool
 
 
 async def connection_for_infra(
@@ -86,6 +91,8 @@ async def connection_for_infra(
         account_id=c.account_id, state_bucket=templates.state_bucket_name(c.account_id, c.id),
         execution_role_arn=templates.execution_role_arn(c.account_id, c.id),
         default_region=c.default_region,
+        secrets_key_alias=templates.secrets_key_alias(c.id),
+        databases_ready=templates.supports_databases(c.template_version),
     )  # fmt: skip
 
 

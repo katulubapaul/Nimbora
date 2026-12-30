@@ -59,7 +59,7 @@ def test_bad_role_arns(arn: str) -> None:
         templates.account_of(arn)
 
 
-def test_task_execution_role_only_pulls_nimbora_images_and_writes_logs() -> None:
+def test_task_execution_role_pulls_images_writes_logs_and_reads_db_passwords() -> None:
     cid = uuid.uuid4()
     t = templates.cloudformation_template(PRINCIPAL, EXTERNAL_ID, cid)
     role = t["Resources"]["TaskExecutionRole"]["Properties"]
@@ -71,6 +71,7 @@ def test_task_execution_role_only_pulls_nimbora_images_and_writes_logs() -> None
     assert actions == {
         "ecr:GetAuthorizationToken", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer",
         "ecr:BatchCheckLayerAvailability", "logs:CreateLogStream", "logs:PutLogEvents",
+        "secretsmanager:GetSecretValue", "kms:Decrypt",  # database passwords (4d)
     }  # fmt: skip
 
 
@@ -99,3 +100,18 @@ def test_template_versions_gate_features() -> None:
     assert not templates.supports_ecs("4b-1")
     assert templates.supports_ecs("4c-1")
     assert not templates.supports_ecs(None)
+
+
+def test_database_passwords_are_readable_only_with_the_connection_key() -> None:
+    t = templates.cloudformation_template(PRINCIPAL, EXTERNAL_ID, uuid.uuid4())
+    assert t["Resources"]["SecretsKey"]["Properties"]["EnableKeyRotation"] is True
+    execution = t["Resources"]["TaskExecutionRole"]["Properties"]["Policies"][0]["PolicyDocument"]
+    by_action = {a: s for s in execution["Statement"] for a in s["Action"]}
+    assert by_action["kms:Decrypt"]["Resource"] == {"Fn::GetAtt": ["SecretsKey", "Arn"]}
+    assert "secret:rds!db-*" in by_action["secretsmanager:GetSecretValue"]["Resource"]["Fn::Sub"]
+    access = t["Resources"]["NimboraAccessRole"]["Properties"]["Policies"]
+    db = next(p for p in access if p["PolicyName"] == "nimbora-databases")["PolicyDocument"]
+    for stmt in db["Statement"]:
+        assert "secretsmanager:GetSecretValue" not in stmt["Action"]  # Nimbora never reads them
+    assert templates.supports_databases("4d-1")
+    assert not templates.supports_databases("4c-1")

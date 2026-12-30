@@ -220,7 +220,16 @@ Deployments use the same endpoints as 3c. For AWS environments they do not need 
 agent. Stacks now have `kind` `network` or `service`, plus `environment_id` and `listener_port`.
 Deleting an environment that runs on AWS answers `409` until its service stack is destroyed.
 
-### Phase 4d (planned)
+## Phase 4d (implemented): PostgreSQL
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/orgs/{org}/infra/postgres-plans` | `infra:write` | `{project, environment, instance_class?, storage_gb?, engine_version?}` → `202` plan. `409` unless the environment runs on AWS with a role at `4d-1`+; `409` when shrinking storage or lowering the version |
+
+Stacks have `kind` `postgres`; outputs `host`, `port`, `database`, `username`, `secret_arn`
+(never the password). Destroying a service stack answers `409` while its database exists.
+
+### Phase 4e (planned)
 ```
 GET/POST /api/v1/orgs/{org}/.../environments/{env}/resources
 POST   /api/v1/orgs/{org}/.../environments/{env}/plans  → 202

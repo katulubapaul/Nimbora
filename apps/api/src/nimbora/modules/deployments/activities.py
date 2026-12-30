@@ -160,6 +160,11 @@ class DeploymentActivities:
                 image=f"{target.repository_url}@{digest}", port=port,
                 execution_role_arn=target.connection.execution_role_arn,
                 log_group=target.log_group, region=target.region, release_version=version,
+                database=aws_ecs.Database(
+                    host=target.database.host, port=target.database.port,
+                    name=target.database.name, username=target.database.username,
+                    secret_arn=target.database.secret_arn,
+                ) if target.database else None,
             )  # fmt: skip
             await asyncio.to_thread(
                 aws_ecs.update_service, ecs, cluster=target.cluster_arn,

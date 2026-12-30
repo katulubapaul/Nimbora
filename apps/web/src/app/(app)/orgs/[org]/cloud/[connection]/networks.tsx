@@ -49,7 +49,11 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                 <li key={s.id} className="space-y-2 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2">
-                      <span className="font-medium">{s.kind === "network" ? `Network ${s.region}` : `App ${s.name.replace(/^service-/, "")}`}</span>
+                      <span className="font-medium">{s.kind === "network"
+                          ? `Network ${s.region}`
+                          : s.kind === "service"
+                            ? `App ${s.name.replace(/^service-/, "")}`
+                            : `Database ${s.name.replace(/^postgres-/, "")}`}</span>
                       <Badge variant={variant}>{label}</Badge>
                       {typeof s.spec.cidr_block === "string" && (
                         <span className="font-mono text-xs text-muted-foreground">{s.spec.cidr_block}</span>
@@ -81,7 +85,11 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                   {canPlan && (s.status === "ready" || s.status === "failed") && !s.open_plan_id && (
                     <details>
                       <summary className="cursor-pointer text-destructive">
-                        {s.kind === "network" ? "Destroy this network" : "Remove this app from AWS"}
+                        {s.kind === "network"
+                          ? "Destroy this network"
+                          : s.kind === "service"
+                            ? "Remove this app from AWS"
+                            : "Delete this database (a final snapshot is kept)"}
                       </summary>
                       <div className="mt-2 max-w-sm">
                         <ActionForm

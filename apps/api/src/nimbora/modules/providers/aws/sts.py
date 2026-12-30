@@ -40,6 +40,7 @@ class Verified:
     assumed_arn: str
     state_bucket_ok: bool  # the 4b+ template's state bucket exists and the role can list it
     execution_role_ok: bool  # the 4c+ template's ECS task execution role exists
+    secrets_key_ok: bool = False  # the 4d+ template's KMS key for database passwords exists
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +113,15 @@ def _execution_role_exists(settings: Settings, creds: SessionCredentials, name: 
     return True
 
 
+def _key_exists(settings: Settings, creds: SessionCredentials, alias: str, region: str) -> bool:
+    kms = client(settings, "kms", region, creds)
+    try:
+        kms.describe_key(KeyId=alias)
+    except (ClientError, BotoCoreError):
+        return False
+    return True
+
+
 def _bucket_reachable(
     settings: Settings, creds: SessionCredentials, bucket: str, region: str
 ) -> bool:
@@ -161,6 +171,7 @@ def verify(
     state_bucket: str,
     execution_role: str,
     region: str,
+    secrets_key_alias: str = "",
 ) -> Verified:
     expected_account = account_of(role_arn)
     sts = _sts(settings)
@@ -194,6 +205,11 @@ def verify(
     job = SessionCredentials(creds["AccessKeyId"], creds["SecretAccessKey"], creds["SessionToken"])
     bucket_ok = _bucket_reachable(settings, job, state_bucket, region)
     role_ok = bucket_ok and _execution_role_exists(settings, job, execution_role)
+    key_ok = (
+        role_ok
+        and bool(secrets_key_alias)
+        and _key_exists(settings, job, secrets_key_alias, region)
+    )
     del creds, session
     if identity.get("Account") != expected_account:
         raise VerificationError(
@@ -214,6 +230,7 @@ def verify(
                 assumed_arn=str(identity.get("Arn")),
                 state_bucket_ok=bucket_ok,
                 execution_role_ok=role_ok,
+                secrets_key_ok=key_ok,
             )
         raise TransientError(f"STS error {_code(exc) or 'unknown'}") from exc
     except BotoCoreError as exc:

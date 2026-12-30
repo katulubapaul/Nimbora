@@ -54,3 +54,13 @@ def test_replaced_or_missing() -> None:
     assert state(old_only, current=OLD).state == "failed"
     assert state(None).state == "failed"
     assert state([]).state == "in_progress"
+
+
+def test_database_password_is_a_secret_reference() -> None:
+    db = aws_ecs.Database(
+        "db.internal", 5432, "app", "app", "arn:aws:secretsmanager:eu-west-1:1:secret:rds!db-x"
+    )
+    plain, secrets = aws_ecs.database_environment(db)
+    names = {e["name"] for e in plain}
+    assert names == {"PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGSSLMODE"}
+    assert secrets == [{"name": "PGPASSWORD", "valueFrom": f"{db.secret_arn}:password::"}]

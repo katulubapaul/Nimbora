@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { redirect } from "next/navigation";
 
 import { seg } from "@/lib/api/client";
@@ -528,6 +529,34 @@ export async function runOnAws(
     region,
     project,
     environment: env,
+  });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/infra/plans/${result.data.id}`);
+}
+
+// --- databases (Phase 4d) -----------------------------------------------------------------------
+
+const postgresInput = z.object({
+  instance_class: z.enum(["db.t4g.micro", "db.t4g.small", "db.t4g.medium"]),
+  storage_gb: z.coerce.number().int().min(20, "At least 20 GB.").max(1000, "At most 1000 GB."),
+  engine_version: z.enum(["16", "17"]),
+});
+
+export async function planPostgres(
+  org: string,
+  project: string,
+  env: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const input = postgresInput.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.post(`${infraPath(org)}/postgres-plans`, planSchema, {
+    project,
+    environment: env,
+    ...input.data,
   });
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
