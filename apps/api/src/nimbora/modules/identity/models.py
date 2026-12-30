@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     LargeBinary,
     String,
+    UniqueConstraint,
     Uuid,
     false,
 )
@@ -30,7 +31,7 @@ class User(IdMixin, TimestampMixin, Base):
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
     display_name: Mapped[str] = mapped_column(String(100))
-    # Nullable for future OIDC-only accounts (Phase 3).
+    # Null for accounts created through GitHub sign-in (Phase 3d).
     password_hash: Mapped[str | None] = mapped_column(String(255))
     ui_mode: Mapped[str] = mapped_column(String(10), default="simple", server_default="simple")
     is_disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -67,3 +68,23 @@ class ApiToken(IdMixin, CreatedAtMixin, Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserIdentity(IdMixin, CreatedAtMixin, Base):
+    """An external sign-in linked to a user. ``subject`` is the provider's stable user ID
+    (GitHub's numeric ID, never the login, which users can change)."""
+
+    __tablename__ = "user_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "subject"),
+        UniqueConstraint("user_id", "provider"),
+        CheckConstraint("provider IN ('github')", name="provider"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(40))
+    subject: Mapped[str] = mapped_column(String(255))
+    login: Mapped[str] = mapped_column(String(100))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

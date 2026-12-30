@@ -13,7 +13,7 @@ checks, policy enforcement, audit logging, and human approval for sensitive oper
 
 ## Project status
 
-**Early development. Phases 1–2 and 3a–3c are complete: accounts, organizations, roles,
+**Early development. Phases 1–3 are complete: accounts (email or GitHub sign-in), organizations, roles,
 projects, environments, API tokens, an audit log, GitHub App connection, archive uploads,
 automatic detection of how an app should be built and run, container image builds with rootless
 BuildKit, and deployments of those images to the local Docker host with rollbacks and approvals.
@@ -23,11 +23,12 @@ See the [roadmap](docs/roadmap.md).
 
 | Works today | Not built yet |
 |---|---|
-| Accounts (email + password), sessions, org-scoped API tokens | GitHub sign-in, MFA, email delivery |
+| Accounts (email + password or GitHub), sessions, org-scoped API tokens | MFA, email delivery |
 | Organizations, roles (owner/admin/developer/viewer), invitation links | App environment variables, secrets, and databases for deployed apps |
 | Container image builds (rootless BuildKit, bundled registry, live logs, builds on push) | Per-organization builders, restricted build egress |
 | GitHub App connection, archive uploads, app detection (Node, Python, Go, Docker, static) | Verification against real GitHub (tested against a simulated GitHub so far) |
-| Projects and environments; deploy, roll back, and approve releases on the local Docker host | AWS provisioning (Phase 4) |
+| Projects and environments; deploy, roll back, and approve releases on the local Docker host | AWS provisioning and deployments (Phase 4b–4d) |
+| AWS account connections (IAM role with external ID; tested against a simulated AWS) | |
 | Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, secrets, cost (Phase 5) |
 | Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |
 
@@ -73,6 +74,7 @@ docs/            Requirements, architecture, data model, API contracts, security
 - [Product requirements](docs/product/requirements.md)
 - [Architecture overview](docs/architecture/overview.md), [data model](docs/architecture/data-model.md),
   [API contracts](docs/architecture/api-contracts.md)
+- [Connecting GitHub](docs/integrations/github-app.md), [connecting AWS](docs/integrations/aws.md)
 - [Threat model](docs/security/threat-model.md), [security standards](docs/security/security-standards.md)
 - [Architecture decision records](docs/adr/)
 - [Roadmap](docs/roadmap.md)

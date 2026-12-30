@@ -7,6 +7,7 @@ import { seg } from "@/lib/api/client";
 import {
   apiTokenCreatedSchema,
   buildSchema,
+  connectionSchema,
   deploymentSchema,
   detectionSchema,
   environmentSchema,
@@ -20,12 +21,14 @@ import {
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
 import {
+  connectionCreate,
   deployBuild,
   environmentCreate,
   githubSource,
   invitationCreate,
   orgUpdate,
   projectCreate,
+  roleArn,
   roleChange,
   specConfirm,
   tokenCreate,
@@ -396,4 +399,59 @@ export async function decideDeployment(
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success(decision === "approve" ? "Approved. Deploying now." : "Rejected.");
+}
+
+// --- cloud connections (Phase 4a) ---------------------------------------------------------------
+
+const cloudPath = (org: string) => `${orgPath(org)}/cloud/connections`;
+
+export async function createConnection(org: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const input = connectionCreate.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.post(cloudPath(org), connectionSchema, input.data);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/cloud/${result.data.id}`);
+}
+
+export async function setConnectionRole(
+  org: string,
+  connection: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const input = roleArn.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.patch(`${cloudPath(org)}/${seg(connection)}`, connectionSchema, input.data);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Saved. Now verify the connection.");
+}
+
+export async function verifyConnection(
+  org: string,
+  connection: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${cloudPath(org)}/${seg(connection)}/verify`, connectionSchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Verifying. This page updates automatically.");
+}
+
+export async function deleteConnection(
+  org: string,
+  connection: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.delete(`${cloudPath(org)}/${seg(connection)}`);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/cloud`);
 }

@@ -30,6 +30,8 @@ x-app-env: &app-env
   NIMBORA_GITHUB_CLIENT_SECRET: ${NIMBORA_GITHUB_CLIENT_SECRET:-}
   NIMBORA_GITHUB_PRIVATE_KEY: ${NIMBORA_GITHUB_PRIVATE_KEY:-}
   NIMBORA_GITHUB_WEBHOOK_SECRET: ${NIMBORA_GITHUB_WEBHOOK_SECRET:-}
+  # Where browsers reach the web app. Enables "Sign in with GitHub" when the App is configured.
+  NIMBORA_PUBLIC_WEB_URL: ${NIMBORA_PUBLIC_WEB_URL:-http://localhost:3000}
   # Builds: rootless BuildKit and the bundled registry on the isolated "builder" network.
   NIMBORA_BUILDKIT_ADDR: tcp://buildkit:1234
   NIMBORA_REGISTRY: registry:5000
@@ -42,6 +44,9 @@ x-app-env: &app-env
   NIMBORA_DEPLOY_AGENT_TOKEN: ${NIMBORA_DEPLOY_AGENT_TOKEN:?set NIMBORA_DEPLOY_AGENT_TOKEN}
   NIMBORA_APPS_DOMAIN: ${NIMBORA_APPS_DOMAIN:-apps.localhost}
   NIMBORA_APPS_URL_PORT: ${NIMBORA_APPS_URL_PORT:-8080}
+  # AWS (Phase 4): the IAM role or user Nimbora's worker runs as. Customer roles trust it.
+  # Credentials for it go to the worker only (docker-compose.aws.yml); the API never calls AWS.
+  NIMBORA_AWS_PRINCIPAL_ARN: ${NIMBORA_AWS_PRINCIPAL_ARN:-}
 
 x-hardening: &hardening
   read_only: true

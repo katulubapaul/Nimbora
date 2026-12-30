@@ -118,6 +118,18 @@ class Settings(BaseSettings):
     github_webhook_secret: SecretStr | None = None
     github_api_url: str = "https://api.github.com"
     github_web_url: str = "https://github.com"
+    # Where browsers reach the web app (no trailing slash). Needed for "Sign in with GitHub":
+    # GitHub redirects to <public_web_url>/auth/github/callback, which must be registered as a
+    # callback URL on the App. Unset: GitHub sign-in is off.
+    public_web_url: str | None = None
+
+    # AWS (Phase 4). Nimbora's own identity: the IAM role or user the worker runs as (from the
+    # standard AWS credential chain). Customer roles trust exactly this principal. Unset: AWS off.
+    aws_principal_arn: str | None = Field(
+        default=None, pattern=r"^arn:aws:iam::[0-9]{12}:(role|user)/[A-Za-z0-9+=,.@_/-]{1,512}$"
+    )
+    aws_sts_region: str = Field(default="us-east-1", pattern=r"^[a-z]{2}(-gov)?-[a-z]+-[0-9]$")
+    aws_sts_endpoint_url: str | None = None  # tests and private endpoints only
 
     signup_enabled: bool = True
     session_idle_days: int = Field(default=7, ge=1, le=90)
@@ -159,6 +171,9 @@ class Settings(BaseSettings):
         "deploy_agent_url",
         "deploy_agent_token",
         "agent_pull_registry",
+        "public_web_url",
+        "aws_principal_arn",
+        "aws_sts_endpoint_url",
         mode="before",
     )
     @classmethod
@@ -179,6 +194,15 @@ class Settings(BaseSettings):
     def _validate_github_urls(cls, value: str) -> str:
         if not value.startswith("https://") and not value.startswith("http://127.0.0.1"):
             raise ValueError("GitHub URLs must use https://")
+        return value.rstrip("/")
+
+    @field_validator("public_web_url")
+    @classmethod
+    def _validate_public_web_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.startswith(("http://", "https://")) or any(c in value for c in "?#"):
+            raise ValueError("public_web_url must be an http(s) origin, optionally with a path")
         return value.rstrip("/")
 
     @field_validator("database_url")
@@ -215,6 +239,10 @@ class Settings(BaseSettings):
         for name in ("github_api_url", "github_web_url"):
             if not getattr(self, name).startswith("https://"):
                 problems.append(f"NIMBORA_{name.upper()} must use https://")
+        if self.aws_sts_endpoint_url and not self.aws_sts_endpoint_url.startswith("https://"):
+            problems.append("NIMBORA_AWS_STS_ENDPOINT_URL must use https://")
+        if self.public_web_url and not self.public_web_url.startswith("https://"):
+            problems.append("NIMBORA_PUBLIC_WEB_URL must use https://")
         if problems:
             raise ValueError("Insecure production configuration: " + "; ".join(problems))
         return self
@@ -235,6 +263,14 @@ class Settings(BaseSettings):
                 self.github_webhook_secret,
             )
         )
+
+    @property
+    def aws_enabled(self) -> bool:
+        return self.aws_principal_arn is not None
+
+    @property
+    def github_signin_enabled(self) -> bool:
+        return self.github_enabled and self.public_web_url is not None
 
     @property
     def openapi_enabled(self) -> bool:

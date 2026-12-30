@@ -112,3 +112,22 @@ export const specConfirm = z.object({
 
 // Deploying picks a succeeded build from a select; the value still comes back from the browser.
 export const deployBuild = z.object({ build_id: z.uuid("Choose a build to deploy.") });
+
+// AWS regions such as us-east-1, eu-west-2, us-gov-west-1.
+export const awsRegion = z
+  .string()
+  .trim()
+  .regex(/^[a-z]{2}(-gov)?-[a-z]+-[0-9]$/, "Use an AWS region code such as us-east-1.");
+
+export const connectionCreate = z.object({ name, default_region: awsRegion });
+
+// Mirrors the API's check: arn:aws:iam::<12-digit account>:role/<optional path/>name.
+export const roleArn = z.object({
+  role_arn: z
+    .string()
+    .trim()
+    .regex(
+      /^arn:aws:iam::[0-9]{12}:role\/(?:[A-Za-z0-9+=,.@_-]+\/)*[A-Za-z0-9+=,.@_-]{1,64}$/,
+      "Paste the role ARN, e.g. arn:aws:iam::123456789012:role/NimboraAccess-abc.",
+    ),
+});

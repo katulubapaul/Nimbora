@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { login } from "@/app/auth/actions";
 import { ActionForm, Field } from "@/components/form";
+import { GitHubSignIn } from "@/components/github-signin";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { safeNext } from "@/lib/forms";
 
@@ -25,6 +26,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <GitHubSignIn next={next} outcome={params.github} />
         <ActionForm action={login} submitLabel="Sign in">
           <input type="hidden" name="next" value={next} />
           <Field name="email" label="Email" type="email" autoComplete="email" required />
