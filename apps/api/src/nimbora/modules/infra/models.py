@@ -56,6 +56,12 @@ class InfraStack(IdMixin, TimestampMixin, Base):
             postgresql_where=text("kind = 'service'"),
         ),
         Index(
+            "uq_infra_stacks_postgres_env",
+            "environment_id",
+            unique=True,
+            postgresql_where=text("kind = 'postgres'"),
+        ),
+        Index(
             "uq_infra_stacks_service_port",
             "connection_id",
             "region",
@@ -64,9 +70,10 @@ class InfraStack(IdMixin, TimestampMixin, Base):
             postgresql_where=text("kind = 'service'"),
         ),
         Index("ix_infra_stacks_org_id_id", "org_id", "id"),
-        CheckConstraint("kind IN ('network', 'service')", name="kind"),
+        CheckConstraint("kind IN ('network', 'service', 'postgres')", name="kind"),
         CheckConstraint(
-            "(kind = 'service') = (environment_id IS NOT NULL AND listener_port IS NOT NULL)",
+            "(kind = 'network') = (environment_id IS NULL) "
+            "AND (kind = 'service') = (listener_port IS NOT NULL)",
             name="service_fields",
         ),
         CheckConstraint("status IN ('empty', 'ready', 'failed', 'destroyed')", name="status"),

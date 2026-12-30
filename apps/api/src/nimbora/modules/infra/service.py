@@ -34,6 +34,7 @@ from nimbora.modules.infra.schemas import (
     NetworkPlanIn,
     PlanLogOut,
     PlanOut,
+    PostgresPlanIn,
     ServicePlanIn,
     StackOut,
 )
@@ -74,6 +75,19 @@ class AwsTarget:
     task_family: str
     target_group_arn: str
     url: str
+    database: DatabaseEnv | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseEnv:
+    """How the app reaches its database. The password stays in Secrets Manager: ECS injects it
+    at task start from ``secret_arn`` (JSON key ``password``)."""
+
+    host: str
+    port: int
+    name: str
+    username: str
+    secret_arn: str
 
 
 def plan_key(org_id: uuid.UUID, plan_id: uuid.UUID) -> str:
@@ -305,7 +319,7 @@ async def _live_services(db: AsyncSession, network: InfraStack) -> int:
                     InfraStack.org_id == network.org_id,
                     InfraStack.connection_id == network.connection_id,
                     InfraStack.region == network.region,
-                    InfraStack.kind == "service",
+                    InfraStack.kind.in_(("service", "postgres")),
                     InfraStack.status.in_(("ready", "failed")),
                 )
             )
@@ -426,14 +440,85 @@ async def aws_target_for(
         )
     network = await _network(db, org_id, stack.connection_id, stack.region)
     dns = (network.outputs or {}).get("load_balancer_dns_name") if network else None
+    database = None
+    pg = await _env_stack(db, org_id, environment_id, "postgres")
+    if pg is not None and pg.status == "ready" and (pg.outputs or {}).get("secret_arn"):
+        o = pg.outputs
+        database = DatabaseEnv(
+            host=str(o["host"]), port=int(o["port"]), name=str(o["database"]),
+            username=str(o["username"]), secret_arn=str(o["secret_arn"]),
+        )  # fmt: skip
     conn = await providers.connection_for_infra(db, org_id, stack.connection_id, apps=True)
     return AwsTarget(
         connection=conn, region=stack.region, repository_name=str(out["repository_name"]),
         repository_url=str(out["repository_url"]), log_group=str(out["log_group"]),
         cluster_arn=str(stack.spec["cluster_arn"]), service_name=str(out["service_name"]),
         task_family=str(out["task_family"]), target_group_arn=str(out["target_group_arn"]),
-        url=f"http://{dns}:{stack.listener_port}/" if dns else "",
+        url=f"http://{dns}:{stack.listener_port}/" if dns else "", database=database,
     )  # fmt: skip
+
+
+async def _env_stack(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID, kind: str
+) -> InfraStack | None:
+    return (
+        await db.execute(
+            select(InfraStack).where(
+                InfraStack.org_id == org_id,
+                InfraStack.kind == kind,
+                InfraStack.environment_id == environment_id,
+                InfraStack.status != "destroyed",
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def request_postgres_plan(
+    db: AsyncSession, ctx: OrgContext, body: PostgresPlanIn, *, meta: RequestMeta,
+    temporal: TemporalConnection,
+) -> PlanOut:  # fmt: skip
+    """Plan a PostgreSQL database for an environment that runs on AWS."""
+    project = await projects.get_project(db, ctx, body.project)
+    env = await projects.get_environment_row(db, ctx, project, body.environment)
+    service = await _env_stack(db, ctx.org_id, env.id, "service")
+    if service is None or service.status != "ready":
+        raise ConflictError("Run this environment on AWS first; the database lives next to it.")
+    conn = await providers.connection_for_infra(db, ctx.org_id, service.connection_id, apps=True)
+    if not conn.databases_ready:
+        raise ConflictError(
+            "This connection's role predates databases. Update the CloudFormation stack with "
+            "the current template, then verify the connection again."
+        )
+    network = await _network(db, ctx.org_id, conn.id, service.region)
+    if network is None or network.status != "ready":
+        raise ConflictError("The environment's network is not ready.")
+    stack = await _env_stack(db, ctx.org_id, env.id, "postgres")
+    if stack is None:
+        stack_id = uuid7()
+        stack = InfraStack(
+            id=stack_id, org_id=ctx.org_id, connection_id=conn.id, kind="postgres",
+            region=service.region, label=service.label, environment_id=env.id,
+            status="empty", spec={}, outputs={}, state_key=f"nimbora/{stack_id}/postgres.tfstate",
+        )  # fmt: skip
+        db.add(stack)
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            await db.rollback()
+            raise ConflictError("Another request is setting this up. Try again.") from exc
+    elif stack.status == "ready":
+        if int(body.engine_version) < int(stack.spec.get("engine_version", body.engine_version)):
+            raise ConflictError("PostgreSQL cannot be downgraded.")
+        if body.storage_gb < int(stack.spec.get("storage_gb", 20)):
+            raise ConflictError("Database storage can grow but not shrink.")
+    spec = {
+        "environment_id": env.id.hex, "label": service.label, "vpc_id": network.outputs["vpc_id"],
+        "private_subnet_ids": network.outputs["private_subnet_ids"],
+        "app_security_group_id": service.outputs["task_security_group_id"],
+        "kms_key_id": conn.secrets_key_alias, "instance_class": body.instance_class,
+        "storage_gb": body.storage_gb, "engine_version": body.engine_version,
+    }  # fmt: skip
+    return await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
 
 
 async def environment_target(
@@ -466,6 +551,10 @@ async def request_destroy_plan(
         raise ConflictError("Nothing to destroy: this stack has no applied resources.")
     if stack.kind == "network" and await _live_services(db, stack):
         raise ConflictError("Apps still run in this network. Destroy their AWS resources first.")
+    if stack.kind == "service" and stack.environment_id is not None:
+        pg = await _env_stack(db, ctx.org_id, stack.environment_id, "postgres")
+        if pg is not None and pg.status in ("ready", "failed"):
+            raise ConflictError("Destroy this environment's database first.")
     await providers.connection_for_infra(db, ctx.org_id, stack.connection_id)
     return await _new_plan(
         db, ctx, stack, "destroy", dict(stack.spec), meta=meta, temporal=temporal
@@ -585,7 +674,7 @@ async def _on_environments_deleting(db: AsyncSession, payload: events.ResourceDe
             await db.execute(
                 select(InfraStack).where(
                     InfraStack.org_id == payload.org_id,
-                    InfraStack.kind == "service",
+                    InfraStack.kind.in_(("service", "postgres")),
                     InfraStack.environment_id.in_(payload.environment_ids),
                 )
             )

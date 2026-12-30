@@ -8,7 +8,8 @@ own spec, tests, and docs.
 | **4a** | AWS connections: IAM role with external ID, CloudFormation template, verification through STS (including a check that the external ID is enforced) | Implemented (`spec-4a.md`) |
 | 4b | OpenTofu runner, plan → approval → apply pipeline, state in the user's account, networking (VPC) | Implemented (`spec-4b.md`) |
 | 4c | ECS on Fargate as a deployment target (image copy to ECR, ALB, health-checked rollout, rollback) | Implemented (`spec-4c.md`) |
-| 4d | Managed services for apps: RDS PostgreSQL, ElastiCache Redis, S3 + CloudFront for static sites; drift detection and destroy with typed confirmation | Planned |
+| 4d | RDS PostgreSQL for apps on ECS (AWS-managed password, injected by ECS) | Implemented (`spec-4d.md`) |
+| 4e | ElastiCache Redis, S3 + CloudFront for static sites, drift detection | Planned |
 
 ## Decisions for the whole phase (change via spec update)
 

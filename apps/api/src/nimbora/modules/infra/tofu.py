@@ -24,9 +24,16 @@ from nimbora.core.config import Settings
 from nimbora.modules.providers.aws.sts import SessionCredentials
 
 MODULES = Path(__file__).parent / "tofu_modules"
-MODULE_DIRS = {"network": MODULES / "aws_network", "service": MODULES / "aws_service"}
+MODULE_DIRS = {
+    "network": MODULES / "aws_network",
+    "service": MODULES / "aws_service",
+    "postgres": MODULES / "aws_postgres",
+}
 # Services the modules call; an endpoint override (emulators) applies to all of them.
-_ENDPOINT_SERVICES = ("ec2", "s3", "sts", "iam", "ecs", "ecr", "elbv2", "cloudwatchlogs")
+_ENDPOINT_SERVICES = (
+    "ec2", "s3", "sts", "iam", "ecs", "ecr", "elbv2", "cloudwatchlogs", "rds", "secretsmanager",
+    "kms",
+)  # fmt: skip
 TRUNCATED = b"\n[nimbora] Output truncated.\n"
 _HEARTBEAT_SECONDS = 15
 

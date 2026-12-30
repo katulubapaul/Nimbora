@@ -1,5 +1,5 @@
 import { AutoRefresh } from "@/components/auto-refresh";
-import { ActionForm, SelectField } from "@/components/form";
+import { ActionForm, Field, SelectField } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import type { ApiClient } from "@/lib/api/client";
 import { seg } from "@/lib/api/client";
@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/schemas";
 import { unwrap } from "@/lib/api/server";
 
-import { decideDeployment, deployBuildAction, rollbackTo, runOnAws } from "../../actions";
+import { decideDeployment, deployBuildAction, planPostgres, rollbackTo, runOnAws } from "../../actions";
 
 export const deploymentStatusVariant = {
   pending_approval: "outline",
@@ -88,6 +88,12 @@ export async function EnvironmentDeployments({
   );
   const last = status.last_deployment;
   const canRunOnAws = org.permissions.includes("infra:write") && status.target === "local";
+  const database =
+    status.target === "aws"
+      ? await api
+          .get(`/api/v1/orgs/${seg(org.slug)}/infra/stacks`, stackSchema.array())
+          .then((r) => (r.ok ? r.data.find((s) => s.kind === "postgres" && s.environment_id === env.id && s.status !== "destroyed") : undefined))
+      : undefined;
   // Where this environment could run on AWS: networks with a load balancer on app-ready accounts.
   const awsTargets = canRunOnAws
     ? await (async () => {
@@ -184,6 +190,49 @@ export async function EnvironmentDeployments({
               </p>
             ))}
         </>
+      )}
+
+      {status.target === "aws" && (
+        <div className="space-y-1">
+          <h5 className="font-medium">Database</h5>
+          {database && database.status === "ready" ? (
+            <p className="text-muted-foreground">
+              PostgreSQL {String(database.spec.engine_version)} ({String(database.spec.instance_class)},{" "}
+              {String(database.spec.storage_gb)} GB, private, encrypted, 7-day backups). The app receives
+              PGHOST, PGPORT, PGDATABASE, PGUSER, and PGPASSWORD on its next deployment; AWS keeps the
+              password.
+            </p>
+          ) : database?.open_plan_id ? (
+            <p className="text-muted-foreground">A database plan is open.</p>
+          ) : (
+            org.permissions.includes("infra:write") && (
+              <details>
+                <summary className="cursor-pointer">Add PostgreSQL (from about $13 per month)</summary>
+                <div className="mt-2 max-w-sm">
+                  <ActionForm action={planPostgres.bind(null, org.slug, projectSlug, env.name)} submitLabel="Plan database">
+                    <SelectField
+                      name="instance_class"
+                      label="Size"
+                      defaultValue="db.t4g.micro"
+                      options={[
+                        { value: "db.t4g.micro", label: "Micro (2 vCPU burst, 1 GiB)" },
+                        { value: "db.t4g.small", label: "Small (2 vCPU burst, 2 GiB)" },
+                        { value: "db.t4g.medium", label: "Medium (2 vCPU burst, 4 GiB)" },
+                      ]}
+                    />
+                    <SelectField
+                      name="engine_version"
+                      label="PostgreSQL version"
+                      defaultValue="17"
+                      options={[{ value: "17", label: "17" }, { value: "16", label: "16" }]}
+                    />
+                    <Field name="storage_gb" label="Storage (GB)" type="number" defaultValue="20" required />
+                  </ActionForm>
+                </div>
+              </details>
+            )
+          )}
+        </div>
       )}
 
       {awsTargets.length > 0 && (

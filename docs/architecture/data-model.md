@@ -162,6 +162,7 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   suffix), `environment_id` (RESTRICT, service stacks only), `listener_port` (10001–10999).
   Partial unique indexes: one network per connection and region, one service stack per
   environment, one listener port per load balancer.
+- Migration `0009` (Phase 4d): `infra_stacks.kind` adds `postgres` (one per environment).
 - `proposals`: `org_id`, `kind`, `payload jsonb`, `risk` (`low`|`medium`|`high`|`critical`),
   `created_by_type` (`user`|`agent`), `created_by_id`, `status`, `expires_at`.
 - `approvals`: `org_id`, `proposal_id`, `approver_id`, `decision`, `comment`, `created_at`.

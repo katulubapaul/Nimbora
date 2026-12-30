@@ -15,6 +15,7 @@ from nimbora.modules.infra.schemas import (
     NetworkPlanIn,
     PlanLogOut,
     PlanOut,
+    PostgresPlanIn,
     ServicePlanIn,
     StackOut,
 )
@@ -57,6 +58,13 @@ async def plan_service(
     body: ServicePlanIn, ctx: InfraWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
 ) -> PlanOut:
     return await service.request_service_plan(db, ctx, body, meta=meta, temporal=runtime.temporal)
+
+
+@router.post(f"{BASE}/postgres-plans", response_model=PlanOut, status_code=202)
+async def plan_postgres(
+    body: PostgresPlanIn, ctx: InfraWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
+) -> PlanOut:
+    return await service.request_postgres_plan(db, ctx, body, meta=meta, temporal=runtime.temporal)
 
 
 @router.post(f"{BASE}/stacks/{{stack_id}}/destroy-plans", response_model=PlanOut, status_code=202)

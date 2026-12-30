@@ -352,8 +352,17 @@ elbv2 = [
 iam = [
     { name = "mypy-boto3-iam" },
 ]
+kms = [
+    { name = "mypy-boto3-kms" },
+]
+rds = [
+    { name = "mypy-boto3-rds" },
+]
 s3 = [
     { name = "mypy-boto3-s3" },
+]
+secretsmanager = [
+    { name = "mypy-boto3-secretsmanager" },
 ]
 sts = [
     { name = "mypy-boto3-sts" },
@@ -1657,12 +1666,39 @@ wheels = [
 ]
 
 [[package]]
+name = "mypy-boto3-kms"
+version = "1.45.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e3/33/899da6f335388753bd6b9dab3b6d7f346ed55d58054dc89bfab79e872e8a/mypy_boto3_kms-1.45.7.tar.gz", hash = "sha256:4293a11764846cb9c9420ea1ba754ac931e9a0d02a2c06fb07fac6687a482575", size = 31560, upload-time = "2026-12-22T23:10:43.068Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b5/7d/dc2eb65eb3880abc1e3cba09282d23f17d14d5992aa13d14c54333503f9f/mypy_boto3_kms-1.45.7-py3-none-any.whl", hash = "sha256:1c91f0e171ccfbdc2e9c8718de27da5ef307e84bbb32a5c10d3bb61743c62383", size = 40125, upload-time = "2026-12-22T23:10:39.954Z" },
+]
+
+[[package]]
+name = "mypy-boto3-rds"
+version = "1.45.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/09/ae/2a0d78c2ac5540466865ec0dc44f3a8b5957ed16c87863b5b7e2b375218e/mypy_boto3_rds-1.45.1.tar.gz", hash = "sha256:33fdc14d153ec48a42f5f3015e027d1026ea0b85437c092f2bfbf5e8f573ec34", size = 100688, upload-time = "2026-12-16T07:34:39.923Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/94/fa/7e2354b803bd86382c88f22804e1bac16ada8d31b3714923dd680be28c68/mypy_boto3_rds-1.45.1-py3-none-any.whl", hash = "sha256:5b2c0a71262629c1f745d65bdf743ae81c2fe599a790be43b9218584dc41d481", size = 108644, upload-time = "2026-12-16T07:34:37.889Z" },
+]
+
+[[package]]
 name = "mypy-boto3-s3"
 version = "1.45.0"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/21/3c/640344406c49b13fc17ab8945003f18947c252cda963f0db82cae3790b01/mypy_boto3_s3-1.45.0.tar.gz", hash = "sha256:6b9ec1ff8937e309160d4713094aad2a3d6e38363eaae709186ca36a14fbe7ec", size = 80654, upload-time = "2026-12-14T22:08:23.731Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e5/e9/70c0738f0048a3e0afe6011b6c6d7354a8519beda416ca7c54938c46533a/mypy_boto3_s3-1.45.0-py3-none-any.whl", hash = "sha256:56ba87927cb8b516abdd7bd39e508c67d0bd20cafbf231c70e826f4b3777380c", size = 88177, upload-time = "2026-12-14T22:08:22.437Z" },
+]
+
+[[package]]
+name = "mypy-boto3-secretsmanager"
+version = "1.45.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/fc/3b/bd57e23bea9081ad826600abad47b281ed7b097165c64735dc49d52454d1/mypy_boto3_secretsmanager-1.45.0.tar.gz", hash = "sha256:5b05725e6aa0be110734685ebea683b0d96bf780744632815a77d30aef0063f2", size = 21037, upload-time = "2026-12-14T22:08:49.041Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/14/83/1811bff25698189139e3f892492497df346bb07082ccf49983b91043727f/mypy_boto3_secretsmanager-1.45.0-py3-none-any.whl", hash = "sha256:2b20ba85ea0dafae9547d7d4f6eb6700c87fdba18b7ba591f209cb983482ee1e", size = 29227, upload-time = "2026-12-14T22:08:47.197Z" },
 ]
 
 [[package]]
@@ -1730,7 +1766,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "bcrypt" },
-    { name = "boto3-stubs", extra = ["ecr", "ecs", "elbv2", "iam", "s3", "sts"] },
+    { name = "boto3-stubs", extra = ["ecr", "ecs", "elbv2", "iam", "kms", "rds", "s3", "secretsmanager", "sts"] },
     { name = "cfn-lint" },
     { name = "httpx" },
     { name = "import-linter" },
@@ -1765,7 +1801,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "bcrypt", specifier = ">=5.1.0" },
-    { name = "boto3-stubs", extras = ["ecr", "ecs", "elbv2", "iam", "s3", "sts"], specifier = ">=1.45.8" },
+    { name = "boto3-stubs", extras = ["ecr", "ecs", "elbv2", "iam", "kms", "rds", "s3", "secretsmanager", "sts"], specifier = ">=1.45.8" },
     { name = "cfn-lint", specifier = ">=1.64.0" },
     { name = "httpx", specifier = ">=0.29" },
     { name = "import-linter", specifier = ">=2.18" },

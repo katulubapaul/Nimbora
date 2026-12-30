@@ -14,9 +14,10 @@ ROLE_ARN = re.compile(
     r"^arn:aws:iam::(?P<account>[0-9]{12}):role/(?:[A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$"
 )
 # Bump when the role's permissions change; verification records which version a role has.
-TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1")  # oldest first
+TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1", "4d-1")  # oldest first
 INFRA_MIN_VERSION = "4b-1"  # roles older than this cannot run OpenTofu plans
 ECS_MIN_VERSION = "4c-1"  # roles older than this cannot run apps on ECS
+DATABASE_MIN_VERSION = "4d-1"  # roles older than this cannot create databases
 TEMPLATE_VERSION = TEMPLATE_VERSIONS[-1]
 
 
@@ -32,6 +33,16 @@ def supports_infra(version: str | None) -> bool:
 
 def supports_ecs(version: str | None) -> bool:
     return _at_least(version, ECS_MIN_VERSION)
+
+
+def supports_databases(version: str | None) -> bool:
+    return _at_least(version, DATABASE_MIN_VERSION)
+
+
+def secrets_key_alias(connection_id: uuid.UUID) -> str:
+    """KMS key that encrypts database passwords. Only Nimbora's task execution role can use it
+    to decrypt, so apps can read only the passwords of databases Nimbora created."""
+    return f"alias/nimbora-secrets-{connection_id.hex[:12]}"
 
 
 MANAGED_TAG = {"aws:ResourceTag/managed-by": "nimbora"}
@@ -235,6 +246,23 @@ def _apps_policy(connection_id: uuid.UUID) -> dict[str, Any]:
                     },
                 },
                 {
+                    # ECS, load balancers, and RDS need their service-linked roles once per
+                    # account; AWS creates them on first use if the caller may.
+                    "Sid": "ServiceLinkedRoles",
+                    "Effect": "Allow",
+                    "Action": ["iam:CreateServiceLinkedRole"],
+                    "Resource": "*",
+                    "Condition": {
+                        "StringEquals": {
+                            "iam:AWSServiceName": [
+                                "ecs.amazonaws.com",
+                                "elasticloadbalancing.amazonaws.com",
+                                "rds.amazonaws.com",
+                            ]
+                        }
+                    },
+                },
+                {
                     # Lets verification confirm this template version is deployed.
                     "Sid": "SeeExecutionRole",
                     "Effect": "Allow",
@@ -242,6 +270,88 @@ def _apps_policy(connection_id: uuid.UUID) -> dict[str, Any]:
                     "Resource": execution_role,
                 },
             ],
+        },
+    }
+
+
+def _databases_policy() -> dict[str, Any]:
+    """Phase 4d: RDS PostgreSQL named nimbora-*, its AWS-managed password secret, and the
+    connection's own KMS key for those secrets."""
+    key = {"Fn::GetAtt": ["SecretsKey", "Arn"]}
+    return {
+        "PolicyName": "nimbora-databases",
+        "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+                {"Sid": "Read", "Effect": "Allow", "Action": ["rds:Describe*"], "Resource": "*"},
+                {
+                    "Sid": "Databases",
+                    "Effect": "Allow",
+                    "Action": ["rds:*"],
+                    "Resource": [
+                        _arn("rds", "db:nimbora-*"),
+                        _arn("rds", "subgrp:nimbora-*"),
+                        _arn("rds", "snapshot:nimbora-*"),
+                    ],
+                },
+                {
+                    # Creating an instance also authorizes the default parameter and option groups.
+                    "Sid": "DefaultGroups",
+                    "Effect": "Allow",
+                    "Action": ["rds:CreateDBInstance", "rds:ModifyDBInstance"],
+                    "Resource": [_arn("rds", "pg:default.*"), _arn("rds", "og:default:*")],
+                },
+                {
+                    "Sid": "ManagedPasswords",
+                    "Effect": "Allow",
+                    "Action": [
+                        "secretsmanager:CreateSecret",
+                        "secretsmanager:TagResource",
+                        "secretsmanager:DescribeSecret",
+                    ],
+                    "Resource": _arn("secretsmanager", "secret:rds!db-*"),
+                },
+                {
+                    "Sid": "SecretsKey",
+                    "Effect": "Allow",
+                    "Action": [
+                        "kms:DescribeKey",
+                        "kms:CreateGrant",
+                        "kms:Encrypt",
+                        "kms:GenerateDataKey",
+                        "kms:Decrypt",
+                    ],
+                    "Resource": key,
+                },
+            ],
+        },
+    }
+
+
+def _secrets_key(connection_id: uuid.UUID) -> dict[str, Any]:
+    return {
+        "Type": "AWS::KMS::Key",
+        "DeletionPolicy": "Retain",  # snapshots and retained secrets may still need it
+        "UpdateReplacePolicy": "Retain",
+        "Properties": {
+            "Description": "Encrypts passwords of databases Nimbora creates.",
+            "EnableKeyRotation": True,
+            "KeyPolicy": {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        # Standard: IAM policies in this account decide who may use the key.
+                        "Sid": "AccountIam",
+                        "Effect": "Allow",
+                        "Principal": {
+                            "AWS": {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+                        },
+                        "Action": "kms:*",
+                        "Resource": "*",
+                    }
+                ],
+            },
+            "Tags": [{"Key": "managed-by", "Value": "nimbora"}],
         },
     }
 
@@ -291,6 +401,18 @@ def _task_execution_role(connection_id: uuid.UUID) -> dict[str, Any]:
                                 "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
                                 "Resource": _arn("logs", "log-group:/nimbora/*:*"),
                             },
+                            {
+                                # Database passwords for ECS secrets. Other RDS secrets in the
+                                # account use other keys, so this role cannot decrypt them.
+                                "Effect": "Allow",
+                                "Action": ["secretsmanager:GetSecretValue"],
+                                "Resource": _arn("secretsmanager", "secret:rds!db-*"),
+                            },
+                            {
+                                "Effect": "Allow",
+                                "Action": ["kms:Decrypt"],
+                                "Resource": {"Fn::GetAtt": ["SecretsKey", "Arn"]},
+                            },
                         ],
                     },
                 }
@@ -325,7 +447,8 @@ def cloudformation_template(
         "AWSTemplateFormatVersion": "2010-09-09",
         "Description": (
             f"Lets Nimbora assume a role in this account (template {TEMPLATE_VERSION}): "
-            "OpenTofu state, networks tagged managed-by=nimbora, and apps on ECS named nimbora-*."
+            "OpenTofu state, networks tagged managed-by=nimbora, apps on ECS and PostgreSQL "
+            "databases named nimbora-*."
         ),
         "Resources": {
             "StateBucket": {
@@ -376,6 +499,14 @@ def cloudformation_template(
                 },
             },
             "TaskExecutionRole": _task_execution_role(connection_id),
+            "SecretsKey": _secrets_key(connection_id),
+            "SecretsKeyAlias": {
+                "Type": "AWS::KMS::Alias",
+                "Properties": {
+                    "AliasName": secrets_key_alias(connection_id),
+                    "TargetKeyId": {"Ref": "SecretsKey"},
+                },
+            },
             "NimboraAccessRole": {
                 "Type": "AWS::IAM::Role",
                 "Properties": {
@@ -387,6 +518,7 @@ def cloudformation_template(
                         _state_policy(bucket_arn),
                         _network_policy(),
                         _apps_policy(connection_id),
+                        _databases_policy(),
                     ],
                     "Tags": [
                         {"Key": "managed-by", "Value": "nimbora"},
@@ -402,6 +534,7 @@ def cloudformation_template(
             },
             "StateBucket": {"Value": {"Ref": "StateBucket"}},
             "TaskExecutionRoleArn": {"Value": {"Fn::GetAtt": ["TaskExecutionRole", "Arn"]}},
+            "SecretsKeyArn": {"Value": {"Fn::GetAtt": ["SecretsKey", "Arn"]}},
         },
     }
 
