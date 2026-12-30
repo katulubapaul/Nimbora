@@ -163,6 +163,8 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   Partial unique indexes: one network per connection and region, one service stack per
   environment, one listener port per load balancer.
 - Migration `0009` (Phase 4d): `infra_stacks.kind` adds `postgres` (one per environment).
+- Migration `0010` (Phase 4e): `infra_stacks.kind` adds `site`; one `service` or `site` per
+  environment; drift columns `drift_status`, `drift` (jsonb), `drift_checked_at`, `drift_error`.
 - `proposals`: `org_id`, `kind`, `payload jsonb`, `risk` (`low`|`medium`|`high`|`critical`),
   `created_by_type` (`user`|`agent`), `created_by_id`, `status`, `expires_at`.
 - `approvals`: `org_id`, `proposal_id`, `approver_id`, `decision`, `comment`, `created_at`.

@@ -109,3 +109,27 @@ async def test_init_refuses_providers_outside_the_mirror(tmp_path: Path) -> None
     text = (tmp_path / "init.log").read_text()
     assert "registry.opentofu.org/hashicorp/aws" in text
     assert not list((tmp_path / "cache").rglob("terraform-provider-aws*"))
+
+
+def test_drift_ignores_deployment_fields_and_mirrored_bucket_attributes() -> None:
+    show = {
+        "resource_drift": [
+            {"address": "aws_cloudfront_distribution.site", "type": "aws_cloudfront_distribution",
+             "change": {"actions": ["update"], "before": {"origin": 1, "comment": "a"}, "after": {"origin": 2, "comment": "a"}}},
+            {"address": "aws_s3_bucket.site", "type": "aws_s3_bucket",
+             "change": {"actions": ["update"], "before": {"policy": "x"}, "after": {"policy": "y"}}},
+            {"address": "aws_s3_bucket_public_access_block.site", "type": "aws_s3_bucket_public_access_block",
+             "change": {"actions": ["delete"], "before": {"block_public_acls": True}, "after": None}},
+            {"address": "aws_vpc.main", "type": "aws_vpc",
+             "change": {"actions": ["update"], "before": {"tags": {"a": "1"}}, "after": {"tags": {}}}},
+            {"address": "aws_subnet.a", "type": "aws_subnet",
+             "change": {"actions": ["update"], "before": {"tags": None}, "after": {"tags": {}}}},
+            {"address": "aws_security_group.alb", "type": "aws_security_group",
+             "change": {"actions": ["update"], "before": {"ingress": []}, "after": {"ingress": [1]}}},
+        ]
+    }  # fmt: skip
+    out = tofu.summarize_drift(json.dumps(show).encode())
+    assert [(d["address"], d["attributes"]) for d in out] == [
+        ("aws_s3_bucket_public_access_block.site", ["*"]),
+        ("aws_vpc.main", ["tags"]),
+    ]

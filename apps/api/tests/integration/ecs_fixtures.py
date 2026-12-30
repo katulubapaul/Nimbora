@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import ssl
 import threading
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -12,7 +13,6 @@ from pathlib import Path
 import asyncpg
 import httpx
 import pytest
-from moto.server import ThreadedMotoServer
 from temporalio.testing import WorkflowEnvironment
 
 from nimbora.core.runtime import Runtime
@@ -21,6 +21,7 @@ from nimbora.modules.providers.aws.templates import state_bucket_name
 from nimbora.worker import build_worker
 from tests.conftest import SettingsFactory, client_for
 from tests.helpers.caddy_process import free_port
+from tests.helpers.moto_tls import TlsMotoServer, make_ca_and_cert
 from tests.helpers.registry_process import PASSWORD, USER, start_registry, stop_registry
 from tests.integration.conftest import Api, Databases
 from tests.integration.test_ecs_deployments import (
@@ -36,12 +37,17 @@ from tests.integration.test_ecs_deployments import (
 )
 
 
+@pytest.fixture(scope="session")
+def moto_ca(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path]:
+    return make_ca_and_cert(tmp_path_factory.mktemp("moto-tls"))
+
+
 @pytest.fixture(scope="module")
-def moto_url() -> Iterator[str]:
-    port = free_port()
-    server = ThreadedMotoServer(ip_address="127.0.0.1", port=port, verbose=False)
+def moto_url(moto_ca: tuple[Path, Path, Path]) -> Iterator[str]:
+    _ca, cert, key = moto_ca
+    server = TlsMotoServer(free_port(), cert, key)
     server.start()
-    yield f"http://127.0.0.1:{port}"
+    yield f"https://127.0.0.1:{server.port}"
     server.stop()
 
 
@@ -54,6 +60,7 @@ async def e(
     temporal_env: WorkflowEnvironment,
     owner_db: asyncpg.Connection,
     moto_url: str,
+    moto_ca: tuple[Path, Path, Path],
     tmp_path: Path,
     tmp_path_factory: pytest.TempPathFactory,
     monkeypatch: pytest.MonkeyPatch,
@@ -64,7 +71,9 @@ async def e(
         "AWS_EC2_METADATA_DISABLED": "true",
     }.items():  # fmt: skip
         monkeypatch.setenv(key, value)
-    async with httpx.AsyncClient() as http:
+    ca_bundle = moto_ca[0]
+    monkeypatch.setenv("AWS_CA_BUNDLE", str(ca_bundle))  # test-side boto3 clients
+    async with httpx.AsyncClient(verify=ssl.create_default_context(cafile=str(ca_bundle))) as http:
         (await http.post(f"{moto_url}/moto-api/reset")).raise_for_status()
     (tmp_path / "registry").mkdir()
     registry = await start_registry(tmp_path / "registry")
@@ -79,7 +88,7 @@ async def e(
         registry=registry.host, registry_insecure=True, registry_username=USER,
         registry_password=PASSWORD,
         aws_principal_arn="arn:aws:iam::111111111111:role/nimbora-worker",
-        aws_endpoint_url=moto_url, tofu_path=TOFU, tofu_mirror_dir=Path(MIRROR or "/nonexistent"),
+        aws_endpoint_url=moto_url, aws_ca_bundle=ca_bundle, tofu_path=TOFU, tofu_mirror_dir=Path(MIRROR or "/nonexistent"),
         tofu_plugin_cache_dir=Path(PLUGIN_CACHE) if PLUGIN_CACHE else tmp_path_factory.getbasetemp() / "tofu-cache",
         infra_work_dir=tmp_path / "infra-work",
         ecs_poll_seconds=0.2, ecs_rollout_timeout_seconds=60,
@@ -110,7 +119,7 @@ async def e(
             await api.patch(f"/orgs/acme/cloud/connections/{cid}", owner, json={"role_arn": ROLE})
             # Verification is covered with the simulated STS; moto does not evaluate trust policies.
             await owner_db.execute(
-                "UPDATE cloud_connections SET status = 'verified', template_version = '4d-1', "
+                "UPDATE cloud_connections SET status = 'verified', template_version = '4e-1', "
                 "verified_at = now() WHERE id = $1",
                 uuid.UUID(cid),
             )
@@ -119,8 +128,9 @@ async def e(
                 CreateBucketConfiguration={"LocationConstraint": REGION},
             )  # fmt: skip
             env = E(
-                api, owner, org["id"], project["id"], cid, registry, moto_url, owner_db, rollouts
-            )
+                api, owner, org["id"], project["id"], cid, registry, moto_url, owner_db, rollouts,
+                temporal_env.client, settings.temporal_task_queue,
+            )  # fmt: skip
             await env.run_plan(
                 "/orgs/acme/infra/network-plans",
                 {"connection_id": cid, "region": REGION, "load_balancer": True},

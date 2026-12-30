@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/schemas";
 import { unwrap } from "@/lib/api/server";
 
-import { decideDeployment, deployBuildAction, planPostgres, rollbackTo, runOnAws } from "../../actions";
+import { decideDeployment, deployBuildAction, hostSite, planPostgres, rollbackTo, runOnAws } from "../../actions";
 
 export const deploymentStatusVariant = {
   pending_approval: "outline",
@@ -95,6 +95,11 @@ export async function EnvironmentDeployments({
           .then((r) => (r.ok ? r.data.find((s) => s.kind === "postgres" && s.environment_id === env.id && s.status !== "destroyed") : undefined))
       : undefined;
   // Where this environment could run on AWS: networks with a load balancer on app-ready accounts.
+  const siteAccounts = canRunOnAws
+    ? await api
+        .get(`/api/v1/orgs/${seg(org.slug)}/cloud/connections`, pageSchema(connectionSchema), { query: { limit: 100 } })
+        .then((r) => (r.ok ? r.data.items.filter((c) => c.sites_ready).map((c) => ({ value: c.id, label: c.name })) : []))
+    : [];
   const awsTargets = canRunOnAws
     ? await (async () => {
         const orgBase = `/api/v1/orgs/${seg(org.slug)}`;
@@ -113,6 +118,12 @@ export async function EnvironmentDeployments({
   return (
     <div className="space-y-3 text-sm">
       <AutoRefresh active={active} />
+      {status.target === "site" && (
+        <p className="text-muted-foreground">
+          Hosted on AWS as a static site (S3 + CloudFront, HTTPS). Deploying uploads the release&apos;s
+          files and switches CloudFront to them; rolling back switches back.
+        </p>
+      )}
       {status.target === "aws" && (
         <p className="text-muted-foreground">
           Runs on AWS (ECS Fargate, {status.target_region}). The address is plain HTTP until custom
@@ -233,6 +244,21 @@ export async function EnvironmentDeployments({
             )
           )}
         </div>
+      )}
+
+      {siteAccounts.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium">Host as a static site on AWS</summary>
+          <div className="mt-2 space-y-2">
+            <p className="text-muted-foreground">
+              For static builds (HTML, CSS, JavaScript): a private S3 bucket behind CloudFront with
+              HTTPS on a cloudfront.net address. No server runs, so it costs cents for small sites.
+            </p>
+            <ActionForm inline action={hostSite.bind(null, org.slug, projectSlug, env.name)} submitLabel="Plan">
+              <SelectField name="connection" label="AWS account" options={siteAccounts} defaultValue={siteAccounts[0]!.value} />
+            </ActionForm>
+          </div>
+        </details>
       )}
 
       {awsTargets.length > 0 && (

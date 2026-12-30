@@ -8,7 +8,7 @@ import { seg } from "@/lib/api/client";
 import { stackSchema, type Connection, type Org } from "@/lib/api/schemas";
 import { unwrap } from "@/lib/api/server";
 
-import { planDestroy, planNetwork } from "../../actions";
+import { checkDrift, planDestroy, planNetwork, replanStack } from "../../actions";
 
 const stackStatus = {
   empty: ["outline", "not created"],
@@ -53,7 +53,9 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                           ? `Network ${s.region}`
                           : s.kind === "service"
                             ? `App ${s.name.replace(/^service-/, "")}`
-                            : `Database ${s.name.replace(/^postgres-/, "")}`}</span>
+                            : s.kind === "site"
+                              ? `Static site ${s.name.replace(/^site-/, "")}`
+                              : `Database ${s.name.replace(/^postgres-/, "")}`}</span>
                       <Badge variant={variant}>{label}</Badge>
                       {typeof s.spec.cidr_block === "string" && (
                         <span className="font-mono text-xs text-muted-foreground">{s.spec.cidr_block}</span>
@@ -65,6 +67,41 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                       </Link>
                     )}
                   </div>
+                  {(s.status === "ready" || s.status === "failed") && (
+                    <div className="space-y-1">
+                      <p className={s.drift_status === "drifted" || s.drift_status === "error" ? "text-destructive" : "text-muted-foreground"}>
+                        {s.drift_status === "unknown"
+                          ? "Not checked for drift yet."
+                          : s.drift_status === "in_sync"
+                            ? `Matches AWS (checked ${new Date(s.drift_checked_at ?? "").toLocaleString("en")}).`
+                            : s.drift_status === "drifted"
+                              ? `Changed outside Nimbora (checked ${new Date(s.drift_checked_at ?? "").toLocaleString("en")}). Nothing was changed back; plan again to restore Nimbora's settings.`
+                              : `Drift check failed: ${s.drift_error ?? "unknown error"}`}
+                      </p>
+                      {s.drift_status === "drifted" && (
+                        <ul className="font-mono text-xs text-destructive">
+                          {s.drift.map((d) => (
+                            <li key={d.address}>
+                              {d.address}: {d.actions.includes("delete") ? "deleted" : d.attributes.join(", ") || "changed"}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {canPlan && !s.open_plan_id && (
+                        <div className="flex flex-wrap gap-2">
+                          <ActionForm inline variant="outline" action={checkDrift.bind(null, org.slug, s.id)} submitLabel="Check for drift" />
+                          {(s.drift_status === "drifted" || s.status === "failed") && (
+                            <ActionForm inline action={replanStack.bind(null, org.slug, s.id)} submitLabel="Plan again to restore" />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {s.status === "ready" && s.kind === "site" && (
+                    <p className="text-muted-foreground">
+                      S3 + CloudFront: https://{String(s.outputs.domain_name)}/
+                    </p>
+                  )}
                   {s.status === "ready" && s.kind === "service" && (
                     <p className="text-muted-foreground">
                       ECS on Fargate in {s.region}, load balancer port {s.listener_port} (HTTP only).
@@ -89,7 +126,9 @@ export async function Networks({ api, org, connection }: { api: ApiClient; org: 
                           ? "Destroy this network"
                           : s.kind === "service"
                             ? "Remove this app from AWS"
-                            : "Delete this database (a final snapshot is kept)"}
+                            : s.kind === "site"
+                              ? "Remove this static site"
+                              : "Delete this database (a final snapshot is kept)"}
                       </summary>
                       <div className="mt-2 max-w-sm">
                         <ActionForm

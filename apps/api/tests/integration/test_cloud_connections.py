@@ -14,6 +14,7 @@ from temporalio.testing import WorkflowEnvironment
 
 from nimbora.core.runtime import Runtime
 from nimbora.main import create_app
+from nimbora.modules.providers.aws import templates
 from nimbora.worker import build_worker
 from tests.conftest import SettingsFactory, client_for
 from tests.helpers import fake_aws as fa
@@ -113,11 +114,11 @@ async def test_connect_and_verify(c: C, owner_db: asyncpg.Connection) -> None:
     role = setup["template"]["Resources"]["NimboraAccessRole"]["Properties"]
     assert role["AssumeRolePolicyDocument"] == setup["trust_policy"]
     # State bucket, tagged networks, and nimbora-* app resources only; nothing account-wide.
-    assert [p["PolicyName"] for p in role["Policies"]] == [
-        "nimbora-state", "nimbora-network", "nimbora-apps", "nimbora-databases",
-    ]  # fmt: skip
+    names = [p["PolicyName"] for p in role["Policies"]]
+    assert names[:2] == ["nimbora-state", "nimbora-network"]
+    assert all(n.startswith("nimbora-") for n in names)
     assert "ManagedPolicyArns" not in role
-    assert setup["template_version"] == "4d-1"
+    assert setup["template_version"] == templates.TEMPLATE_VERSION
     assert setup["state_bucket"] is None  # known once the role ARN gives the account
     assert setup["role_name"] == role["RoleName"]
     assert "--region eu-west-1" in setup["commands"][0]
@@ -132,7 +133,13 @@ async def test_connect_and_verify(c: C, owner_db: asyncpg.Connection) -> None:
     # The simulated STS has no S3, so the state bucket check fails: a verified 4a-era role.
     assert (done["template_version"], done["infra_ready"]) == ("4a-1", False)
     # Assumed with the external ID, checked the session, probed without the external ID.
-    assert c.sts.calls == ["AssumeRole external_id", "GetCallerIdentity", "AssumeRole"]
+    # ListRoleTags: the 4e+ template tag lookup (the simulated STS answers it as unsupported).
+    assert c.sts.calls == [
+        "AssumeRole external_id",
+        "GetCallerIdentity",
+        "ListRoleTags",
+        "AssumeRole",
+    ]
 
     rows = await owner_db.fetch("SELECT action, outcome, actor_type FROM audit_events ORDER BY id")
     got = [(r["action"], r["outcome"], r["actor_type"]) for r in rows]

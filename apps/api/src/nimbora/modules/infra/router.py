@@ -17,6 +17,7 @@ from nimbora.modules.infra.schemas import (
     PlanOut,
     PostgresPlanIn,
     ServicePlanIn,
+    SitePlanIn,
     StackOut,
 )
 from nimbora.modules.orgs.deps import InfraApprove, InfraRead, InfraWrite
@@ -65,6 +66,29 @@ async def plan_postgres(
     body: PostgresPlanIn, ctx: InfraWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
 ) -> PlanOut:
     return await service.request_postgres_plan(db, ctx, body, meta=meta, temporal=runtime.temporal)
+
+
+@router.post(f"{BASE}/site-plans", response_model=PlanOut, status_code=202)
+async def plan_site(
+    body: SitePlanIn, ctx: InfraWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
+) -> PlanOut:
+    return await service.request_site_plan(db, ctx, body, meta=meta, temporal=runtime.temporal)
+
+
+@router.post(f"{BASE}/stacks/{{stack_id}}/replans", response_model=PlanOut, status_code=202)
+async def replan(
+    stack_id: uuid.UUID, ctx: InfraWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
+) -> PlanOut:
+    return await service.request_replan(db, ctx, stack_id, meta=meta, temporal=runtime.temporal)
+
+
+@router.post(f"{BASE}/stacks/{{stack_id}}/drift-checks", response_model=StackOut, status_code=202)
+async def check_drift(
+    stack_id: uuid.UUID, ctx: InfraWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
+) -> StackOut:
+    return await service.request_drift_check(
+        db, ctx, stack_id, meta=meta, temporal=runtime.temporal
+    )
 
 
 @router.post(f"{BASE}/stacks/{{stack_id}}/destroy-plans", response_model=PlanOut, status_code=202)

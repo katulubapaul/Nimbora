@@ -28,11 +28,42 @@ MODULE_DIRS = {
     "network": MODULES / "aws_network",
     "service": MODULES / "aws_service",
     "postgres": MODULES / "aws_postgres",
+    "site": MODULES / "aws_site",
+}
+# Emulators only (aws_endpoint_url set); never applied against real AWS:
+# - moto's CloudFront returns two fields real AWS leaves out (a change on every plan);
+# - moto's S3 ignores policy conditions, so the TLS-only Deny would deny everything. The
+#   statement stays in the module (checked by tests/unit/test_tofu_modules.py).
+_EMULATOR_IGNORES = {
+    "site": {
+        "aws_s3_bucket_policy": {
+            "site": {
+                "policy": (
+                    '{"Version": "2012-10-17", "Statement": [{"Sid": "CloudFrontOnly", '
+                    '"Effect": "Allow", "Principal": {"Service": "cloudfront.amazonaws.com"}, '
+                    '"Action": "s3:GetObject", "Resource": "${aws_s3_bucket.site.arn}/*", '
+                    '"Condition": {"StringEquals": {"AWS:SourceArn": '
+                    '"${aws_cloudfront_distribution.site.arn}"}}}]}'
+                )
+            }
+        },
+        "aws_cloudfront_distribution": {
+            "site": {
+                "lifecycle": {
+                    "ignore_changes": [
+                        "origin",
+                        "default_cache_behavior[0].forwarded_values",
+                        "viewer_certificate[0].ssl_support_method",
+                    ]
+                }
+            }
+        },
+    }
 }
 # Services the modules call; an endpoint override (emulators) applies to all of them.
 _ENDPOINT_SERVICES = (
     "ec2", "s3", "sts", "iam", "ecs", "ecr", "elbv2", "cloudwatchlogs", "rds", "secretsmanager",
-    "kms",
+    "kms", "cloudfront",
 )  # fmt: skip
 TRUNCATED = b"\n[nimbora] Output truncated.\n"
 _HEARTBEAT_SECONDS = 15
@@ -46,6 +77,7 @@ class TofuError(Exception):
 class Workspace:
     root: Path
     module: Path
+    ca_bundle: Path | None = None
 
 
 class CappedLog:
@@ -127,6 +159,10 @@ def prepare(
             }
         }
         (module / "nimbora_endpoints_override.tf.json").write_text(json.dumps(override))
+        if kind in _EMULATOR_IGNORES:
+            (module / "nimbora_emulator_override.tf.json").write_text(
+                json.dumps({"resource": _EMULATOR_IGNORES[kind]})
+            )
     (root / "backend.hcl").write_text("\n".join(backend) + "\n")
     settings.tofu_plugin_cache_dir.mkdir(parents=True, exist_ok=True)
     (root / "tofu.rc").write_text(
@@ -138,7 +174,7 @@ def prepare(
         "}\n"
         f"plugin_cache_dir = {_hcl_string(str(settings.tofu_plugin_cache_dir.resolve()))}\n"
     )
-    return Workspace(root=root, module=module)
+    return Workspace(root=root, module=module, ca_bundle=settings.aws_ca_bundle)
 
 
 def environment(ws: Workspace, creds: SessionCredentials, region: str) -> dict[str, str]:
@@ -156,6 +192,7 @@ def environment(ws: Workspace, creds: SessionCredentials, region: str) -> dict[s
         "AWS_CONFIG_FILE": os.devnull,
         "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
         "AWS_EC2_METADATA_DISABLED": "true",
+        **({"AWS_CA_BUNDLE": str(ca_bundle)} if (ca_bundle := ws.ca_bundle) else {}),
     }
 
 
@@ -241,6 +278,79 @@ def init_args() -> list[str]:
         "-lockfile=readonly",
         "-backend-config=../backend.hcl",
     ]
+
+
+# Not drift, on real AWS too:
+# - attributes Nimbora changes on purpose through the AWS API (deployments);
+# - aws_s3_bucket attributes that mirror separate resources (policy, encryption, ...). The
+#   bucket's state is written before those resources exist, so refresh always "finds" them.
+MANAGED_OUTSIDE_TOFU: dict[str, frozenset[str]] = {
+    "aws_cloudfront_distribution": frozenset({"origin", "status", "last_modified_time", "etag"}),
+    "aws_ecs_service": frozenset({"task_definition", "desired_count", "load_balancer"}),
+    # Rules are separate aws_vpc_security_group_*_rule resources, checked on their own.
+    "aws_security_group": frozenset({"ingress", "egress"}),
+    "aws_s3_bucket": frozenset(
+        {
+            "policy",
+            "server_side_encryption_configuration",
+            "versioning",
+            "lifecycle_rule",
+            "acl",
+            "grant",
+            "logging",
+            "website",
+            "cors_rule",
+            "replication_configuration",
+            "object_lock_configuration",
+        }
+    ),
+}
+# Emulators only: fields moto reports differently from AWS.
+EMULATOR_DRIFT_IGNORES: dict[str, frozenset[str]] = {
+    "aws_cloudfront_distribution": frozenset({"aliases"}),
+}
+
+
+def _empty(value: Any) -> bool:
+    return value is None or value == {} or value == [] or value == ""
+
+
+def changed_attributes(before: Any, after: Any) -> list[str]:
+    """Top-level attribute names whose values differ (null and empty count as equal)."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return [] if before == after else ["*"]
+    return sorted(
+        k
+        for k in set(before) | set(after)
+        if before.get(k) != after.get(k) and not (_empty(before.get(k)) and _empty(after.get(k)))
+    )
+
+
+def summarize_drift(
+    show_json: bytes, *, ignore: dict[str, frozenset[str]] | None = None
+) -> list[dict[str, Any]]:
+    """Resources changed outside OpenTofu, from ``tofu show -json`` of a refresh-only plan,
+    with the attributes that changed. Attributes in ``ignore`` (per resource type) don't count."""
+    ignore = ignore or {}
+    data = json.loads(show_json)
+    out = []
+    for rc in data.get("resource_drift") or []:
+        change = rc.get("change") or {}
+        actions = list(change.get("actions") or [])
+        if actions in (["no-op"], ["read"]):
+            continue
+        skip = MANAGED_OUTSIDE_TOFU.get(str(rc.get("type")), frozenset()) | ignore.get(
+            str(rc.get("type")), frozenset()
+        )
+        attrs = [
+            a
+            for a in changed_attributes(change.get("before"), change.get("after"))
+            if a not in skip
+        ]
+        if actions == ["update"] and not attrs:
+            continue
+        out.append({"address": str(rc.get("address", "")), "actions": actions, "attributes": attrs})
+    return out
 
 
 def summarize(show_json: bytes) -> dict[str, Any]:

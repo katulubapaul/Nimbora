@@ -63,6 +63,17 @@ class PostgresPlanIn(BaseModel):
     engine_version: Literal["16", "17"] = "17"
 
 
+class SitePlanIn(BaseModel):
+    """Host an environment's static build on S3 + CloudFront."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: uuid.UUID
+    project: Annotated[str, StringConstraints(max_length=50)]
+    environment: Annotated[str, StringConstraints(max_length=50)]
+    price_class: Literal["PriceClass_100", "PriceClass_200", "PriceClass_All"] = "PriceClass_100"
+
+
 class DestroyPlanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -75,13 +86,19 @@ class DecisionIn(BaseModel):
     confirm: Annotated[str, StringConstraints(max_length=100)] | None = None
 
 
+class ResourceChange(BaseModel):
+    address: str
+    actions: list[str]
+    attributes: list[str] = []  # drift only: top-level attributes changed outside OpenTofu
+
+
 class StackOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     name: str
     connection_id: uuid.UUID
-    kind: Literal["network", "service", "postgres"]
+    kind: Literal["network", "service", "postgres", "site"]
     region: str
     environment_id: uuid.UUID | None = None
     listener_port: int | None = None
@@ -90,12 +107,11 @@ class StackOut(BaseModel):
     outputs: dict[str, Any]
     last_applied_at: datetime | None
     open_plan_id: uuid.UUID | None = None
+    drift_status: Literal["unknown", "in_sync", "drifted", "error"] = "unknown"
+    drift: list[ResourceChange] = []
+    drift_checked_at: datetime | None = None
+    drift_error: str | None = None
     created_at: datetime
-
-
-class ResourceChange(BaseModel):
-    address: str
-    actions: list[str]
 
 
 class PlanSummary(BaseModel):

@@ -98,7 +98,9 @@ class ProviderActivities:
                 # Each template version adds a resource the role can see: 4b the state bucket,
                 # 4c the task execution role. Their presence identifies the deployed version.
                 c.template_version = (
-                    "4d-1" if result.secrets_key_ok
+                    result.template_tag
+                    if result.template_tag in templates.TEMPLATE_VERSIONS
+                    else "4d-1" if result.secrets_key_ok
                     else "4c-1" if result.execution_role_ok
                     else "4b-1" if result.state_bucket_ok
                     else "4a-1"

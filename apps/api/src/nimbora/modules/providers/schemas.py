@@ -70,6 +70,9 @@ class ConnectionOut(BaseModel):
     databases_ready: bool = Field(
         default=False, description="Verified with a role that can create databases (4d+)."
     )
+    sites_ready: bool = Field(
+        default=False, description="Verified with a role that can host static sites (4e+)."
+    )
     created_at: datetime
     updated_at: datetime
 

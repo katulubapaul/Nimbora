@@ -11,6 +11,7 @@ import {
   connectionSchema,
   deploymentSchema,
   planSchema,
+  stackSchema,
   detectionSchema,
   environmentSchema,
   installStartSchema,
@@ -558,6 +559,34 @@ export async function planPostgres(
     environment: env,
     ...input.data,
   });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/infra/plans/${result.data.id}`);
+}
+
+// --- static sites and drift (Phase 4e) ----------------------------------------------------------
+
+export async function hostSite(org: string, project: string, env: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const connection = String(fd.get("connection") ?? "");
+  if (!connection) return { status: "error", message: "Choose an AWS account." };
+  const api = await sessionApi();
+  const result = await api.post(`${infraPath(org)}/site-plans`, planSchema, { connection_id: connection, project, environment: env });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/infra/plans/${result.data.id}`);
+}
+
+export async function checkDrift(org: string, stack: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${infraPath(org)}/stacks/${seg(stack)}/drift-checks`, stackSchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Checking. Reload in a minute to see the result.");
+}
+
+export async function replanStack(org: string, stack: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${infraPath(org)}/stacks/${seg(stack)}/replans`, planSchema);
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   redirect(`/orgs/${org}/infra/plans/${result.data.id}`);

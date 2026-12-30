@@ -66,8 +66,9 @@ export default async function ConnectionPage({ params }: PageProps<"/orgs/[org]/
           <CardTitle>1. Create the role in your AWS account</CardTitle>
           <CardDescription>
             The role trusts only Nimbora ({setup.principal_arn}) and only with this connection&apos;s
-            external ID. It can manage networks Nimbora tagged and the bucket that holds Nimbora&apos;s
-            infrastructure state, nothing else. Later increments ask you to update the stack.
+            external ID. It can manage only resources Nimbora created (tagged or named nimbora): networks,
+            apps on ECS, PostgreSQL databases, static sites, and the bucket that holds Nimbora&apos;s
+            infrastructure state. New Nimbora versions may ask you to update the stack.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">

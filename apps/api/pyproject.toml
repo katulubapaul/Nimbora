@@ -33,7 +33,7 @@ dev = [
     "ruff>=0.17",
     "mypy>=2.5",
     "import-linter>=2.18",
-    "boto3-stubs[ecr,ecs,elbv2,iam,kms,rds,s3,secretsmanager,sts]>=1.45.8",
+    "boto3-stubs[cloudfront,ecr,ecs,elbv2,iam,kms,rds,s3,secretsmanager,sts]>=1.45.8",
     "cfn-lint>=1.64.0",
     "moto[ec2,s3,server]>=5.2.7",
     "bcrypt>=5.1.0",
@@ -146,7 +146,7 @@ allow_indirect_imports = true
 name = "Only the worker side calls AWS: the API's routers and services never import boto3"
 type = "forbidden"
 source_modules = ["nimbora.main", "nimbora.api", "nimbora.modules.providers.router", "nimbora.modules.providers.service", "nimbora.modules.infra.router", "nimbora.modules.infra.service", "nimbora.modules.deployments.router", "nimbora.modules.deployments.service"]
-forbidden_modules = ["boto3", "botocore", "nimbora.modules.providers.aws.sts", "nimbora.modules.providers.activities", "nimbora.modules.infra.activities", "nimbora.modules.infra.tofu", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.aws_images", "nimbora.modules.deployments.aws_ecs"]
+forbidden_modules = ["boto3", "botocore", "nimbora.modules.providers.aws.sts", "nimbora.modules.providers.activities", "nimbora.modules.infra.activities", "nimbora.modules.infra.tofu", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.aws_images", "nimbora.modules.deployments.aws_ecs", "nimbora.modules.deployments.aws_sites"]
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]

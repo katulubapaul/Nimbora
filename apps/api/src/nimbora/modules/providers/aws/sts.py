@@ -41,6 +41,7 @@ class Verified:
     state_bucket_ok: bool  # the 4b+ template's state bucket exists and the role can list it
     execution_role_ok: bool  # the 4c+ template's ECS task execution role exists
     secrets_key_ok: bool = False  # the 4d+ template's KMS key for database passwords exists
+    template_tag: str | None = None  # 4e+: the role's own nimbora-template tag
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +66,7 @@ def _sts(
         "sts",
         region_name=settings.aws_sts_region,
         endpoint_url=settings.aws_endpoint_url,
+        verify=str(settings.aws_ca_bundle) if settings.aws_ca_bundle else None,
         config=_CONFIG,
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
@@ -77,6 +79,7 @@ def _s3(settings: Settings, region: str, creds: SessionCredentials) -> S3Client:
         "s3",
         region_name=region,
         endpoint_url=settings.aws_endpoint_url,
+        verify=str(settings.aws_ca_bundle) if settings.aws_ca_bundle else None,
         config=Config(
             connect_timeout=5,
             read_timeout=15,
@@ -95,6 +98,7 @@ def client(settings: Settings, service: str, region: str, creds: SessionCredenti
         service,  # type: ignore[call-overload]
         region_name=region,
         endpoint_url=settings.aws_endpoint_url,
+        verify=str(settings.aws_ca_bundle) if settings.aws_ca_bundle else None,
         config=Config(
             connect_timeout=5, read_timeout=30, retries={"max_attempts": 5, "mode": "standard"}
         ),
@@ -111,6 +115,16 @@ def _execution_role_exists(settings: Settings, creds: SessionCredentials, name: 
     except (ClientError, BotoCoreError):
         return False
     return True
+
+
+def _own_template_tag(settings: Settings, creds: SessionCredentials, role_arn: str) -> str | None:
+    """4e+ roles may read their own tags; older ones get AccessDenied (then None)."""
+    iam = client(settings, "iam", "us-east-1", creds)
+    try:
+        tags = iam.list_role_tags(RoleName=role_arn.rsplit("/", 1)[1]).get("Tags", [])
+    except (ClientError, BotoCoreError):
+        return None
+    return next((t["Value"] for t in tags if t.get("Key") == "nimbora-template"), None)
 
 
 def _key_exists(settings: Settings, creds: SessionCredentials, alias: str, region: str) -> bool:
@@ -210,6 +224,7 @@ def verify(
         and bool(secrets_key_alias)
         and _key_exists(settings, job, secrets_key_alias, region)
     )
+    tag = _own_template_tag(settings, job, role_arn)
     del creds, session
     if identity.get("Account") != expected_account:
         raise VerificationError(
@@ -231,6 +246,7 @@ def verify(
                 state_bucket_ok=bucket_ok,
                 execution_role_ok=role_ok,
                 secrets_key_ok=key_ok,
+                template_tag=tag,
             )
         raise TransientError(f"STS error {_code(exc) or 'unknown'}") from exc
     except BotoCoreError as exc:

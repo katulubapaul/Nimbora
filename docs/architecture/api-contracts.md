@@ -229,7 +229,15 @@ Deleting an environment that runs on AWS answers `409` until its service stack i
 Stacks have `kind` `postgres`; outputs `host`, `port`, `database`, `username`, `secret_arn`
 (never the password). Destroying a service stack answers `409` while its database exists.
 
-### Phase 4e (planned)
+## Phase 4e (implemented): static sites and drift
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/orgs/{org}/infra/site-plans` | `infra:write` | `{connection_id, project, environment, price_class?}` → `202`. `409` with a role older than `4e-1` or when the environment runs on ECS |
+| POST | `/orgs/{org}/infra/stacks/{id}/drift-checks` | `infra:write` | `202`; result appears on the stack: `drift_status` (`unknown`/`in_sync`/`drifted`/`error`), `drift [{address, actions, attributes}]`, `drift_checked_at`, `drift_error` |
+| POST | `/orgs/{org}/infra/stacks/{id}/replans` | `infra:write` | `202` plan with the stack's last applied settings (restores drift; needs approval) |
+
+Environment status `target` can be `site` (URL `https://<id>.cloudfront.net/`).
 ```
 GET/POST /api/v1/orgs/{org}/.../environments/{env}/resources
 POST   /api/v1/orgs/{org}/.../environments/{env}/plans  → 202

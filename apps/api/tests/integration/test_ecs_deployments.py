@@ -106,6 +106,8 @@ class E:
     moto: str
     db: asyncpg.Connection
     rollouts: Rollouts
+    temporal: Any = None
+    task_queue: str = ""
 
     async def settle(self, plan_id: str, until: tuple[str, ...] = DONE) -> dict[str, Any]:
         for _ in range(3000):
@@ -132,13 +134,15 @@ class E:
         assert done["status"] == "applied", log["content"][-3000:]
         return done
 
-    async def build(self, *, marker: str, user: str = "10001", as_index: bool = False) -> str:
+    async def build(
+        self, *, marker: str, user: str = "10001", as_index: bool = False, static: bool = False
+    ) -> str:
         """A succeeded build whose image is really in the registry (built here, not by BuildKit)."""
         repo = f"nimbora/{self.org_id}/{self.project_id}"
         build_id = uuid.uuid4()
         digest = await asyncio.to_thread(
             oci.push_image, self.registry.url, (USER, PASSWORD), repo, build_id.hex,
-            user=user, marker=marker, as_index=as_index, layer_bytes=300_000,
+            user=user, marker=marker, as_index=as_index, layer_bytes=300_000, static=static,
         )  # fmt: skip
         await self.db.execute(
             "INSERT INTO builds (id, org_id, project_id, status, trigger, root_directory, spec, "

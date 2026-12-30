@@ -14,7 +14,9 @@ ACT_REMOVE = "deployments.remove_container"
 ACT_TEARDOWN = "deployments.teardown"
 ACT_AWS_DEPLOY = "deployments.aws_deploy"
 ACT_AWS_WAIT = "deployments.aws_wait"
-TARGET_LOCAL, TARGET_AWS = "local", "aws"
+ACT_SITE_PUBLISH = "deployments.site_publish"
+ACT_SITE_WAIT = "deployments.site_wait"
+TARGET_LOCAL, TARGET_AWS, TARGET_SITE = "local", "aws", "site"
 USER_FACING_ERROR = "UserFacingError"
 
 

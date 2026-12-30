@@ -7,12 +7,25 @@ starts workflows.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import signal
+from datetime import timedelta
 
-from temporalio.client import Client
+from temporalio.client import (
+    Client,
+    Schedule,
+    ScheduleActionStartWorkflow,
+    ScheduleAlreadyRunningError,
+    ScheduleIntervalSpec,
+    ScheduleOverlapPolicy,
+    SchedulePolicy,
+    ScheduleSpec,
+    ScheduleUpdate,
+)
+from temporalio.service import RPCError
 from temporalio.worker import Worker
 
-from nimbora.core.config import get_settings
+from nimbora.core.config import Settings, get_settings
 from nimbora.core.logging import configure_logging, get_logger
 from nimbora.core.runtime import Runtime
 from nimbora.modules.builds.activities import BuildActivities
@@ -22,7 +35,12 @@ from nimbora.modules.deployments.workflows import DeployReleaseWorkflow, Teardow
 from nimbora.modules.detection.activities import DetectionActivities
 from nimbora.modules.detection.workflows import DetectApplicationWorkflow
 from nimbora.modules.infra.activities import InfraActivities
-from nimbora.modules.infra.workflows import ApplyWorkflow, PlanWorkflow
+from nimbora.modules.infra.workflows import (
+    ApplyWorkflow,
+    CheckAllDriftWorkflow,
+    CheckStackDriftWorkflow,
+    PlanWorkflow,
+)
 from nimbora.modules.providers.activities import ProviderActivities
 from nimbora.modules.providers.workflows import VerifyConnectionWorkflow
 
@@ -34,7 +52,34 @@ WORKFLOWS = [
     VerifyConnectionWorkflow,
     PlanWorkflow,
     ApplyWorkflow,
+    CheckStackDriftWorkflow,
+    CheckAllDriftWorkflow,
 ]
+DRIFT_SCHEDULE_ID = "nimbora-drift-checks"
+
+
+async def ensure_drift_schedule(client: Client, settings: Settings) -> None:
+    """Create or update the schedule that checks all stacks for drift (0 hours removes it)."""
+    handle = client.get_schedule_handle(DRIFT_SCHEDULE_ID)
+    if settings.drift_check_interval_hours <= 0:
+        with contextlib.suppress(RPCError):
+            await handle.delete()
+        return
+    schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            "CheckAllDrift", id="drift-all", task_queue=settings.temporal_task_queue
+        ),
+        spec=ScheduleSpec(
+            intervals=[
+                ScheduleIntervalSpec(every=timedelta(hours=settings.drift_check_interval_hours))
+            ]
+        ),
+        policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+    )
+    try:
+        await client.create_schedule(DRIFT_SCHEDULE_ID, schedule)
+    except ScheduleAlreadyRunningError:
+        await handle.update(lambda _: ScheduleUpdate(schedule=schedule))
 
 
 def build_worker(client: Client, runtime: Runtime) -> Worker:
@@ -63,6 +108,7 @@ async def main() -> None:
     runtime = Runtime.create(settings)
     client = await Client.connect(settings.temporal_address, namespace=settings.temporal_namespace)
     worker = build_worker(client, runtime)
+    await ensure_drift_schedule(client, settings)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

@@ -18,9 +18,12 @@ with workflow.unsafe.imports_passed_through():
         ACT_PRUNE,
         ACT_REMOVE,
         ACT_ROUTE,
+        ACT_SITE_PUBLISH,
+        ACT_SITE_WAIT,
         ACT_START,
         ACT_TEARDOWN,
         TARGET_AWS,
+        TARGET_SITE,
         USER_FACING_ERROR,
         AwsStarted,
         ContainerRef,
@@ -56,6 +59,8 @@ class DeployReleaseWorkflow:
             return await self._fail(inp, err)
         if target == TARGET_AWS:
             return await self._aws(inp)
+        if target == TARGET_SITE:
+            return await self._site(inp)
         try:
             started = await workflow.execute_activity(
                 ACT_START,
@@ -109,6 +114,35 @@ class DeployReleaseWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=5),
         )
         return "failed"
+
+    async def _site(self, inp: DeployInput) -> str:
+        """Upload the release's files, point CloudFront at them, wait until it serves them."""
+        try:
+            started = await workflow.execute_activity(
+                ACT_SITE_PUBLISH,
+                inp,
+                result_type=AwsStarted,
+                start_to_close_timeout=timedelta(minutes=30),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(
+                    maximum_attempts=3, non_retryable_error_types=[USER_FACING_ERROR]
+                ),
+            )
+            ref = ContainerRef(inp.deployment_id, inp.org_id, started.task_definition, started.url)
+            await workflow.execute_activity(
+                ACT_SITE_WAIT,
+                ref,
+                start_to_close_timeout=timedelta(minutes=35),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=1),
+            )
+        except ActivityError as err:
+            return await self._fail(inp, err)
+        await workflow.execute_activity(
+            ACT_FINISH, ref, start_to_close_timeout=_SHORT,
+            retry_policy=RetryPolicy(maximum_attempts=10),
+        )  # fmt: skip
+        return "succeeded"
 
     async def _aws(self, inp: DeployInput) -> str:
         """ECS rolls out the new task definition; on failure its circuit breaker rolls back, so

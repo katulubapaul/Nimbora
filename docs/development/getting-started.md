@@ -106,6 +106,8 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `TOFU_PATH` / `TOFU_MIRROR_DIR` / `TOFU_PLUGIN_CACHE_DIR` / `INFRA_WORK_DIR` | `tofu` / `/opt/nimbora/tofu-mirror` / `var/tofu-plugin-cache` / `var/infra-work` | Worker only; set in the worker image. The mirror is made with `tofu providers mirror` from `src/nimbora/modules/infra/tofu_modules/aws_network`. |
 | `INFRA_TIMEOUT_SECONDS` / `INFRA_LOG_MAX_BYTES` | `1800` / 1 MiB | Per OpenTofu run. |
 | `ECS_ROLLOUT_TIMEOUT_SECONDS` / `ECS_POLL_SECONDS` / `IMAGE_COPY_MAX_BYTES` | `1200` / `10` / 10 GiB | Worker only. How long a deployment waits for ECS, and the largest image it copies to ECR. |
+| `AWS_CA_BUNDLE` | unset | CA bundle for AWS endpoints with a private CA (VPC endpoints, emulators); used by boto3 and OpenTofu. |
+| `DRIFT_CHECK_INTERVAL_HOURS` | `24` | Worker only. How often every stack is compared with AWS; `0` turns the schedule off. |
 | `PUBLIC_WEB_URL` | unset (`http://localhost:3000` in Compose) | Web app URL for GitHub sign-in redirects; `https://` in production. Unset: GitHub sign-in is off. |
 | `SIGNUP_ENABLED` | `true` | When `false`, only the first user or invited people can sign up. |
 | `SESSION_IDLE_DAYS` / `SESSION_ABSOLUTE_DAYS` | `7` / `30` | |

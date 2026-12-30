@@ -36,13 +36,15 @@ from nimbora.modules.infra.schemas import (
     PlanOut,
     PostgresPlanIn,
     ServicePlanIn,
+    SitePlanIn,
     StackOut,
 )
-from nimbora.modules.infra.workflow_types import PlanRef
+from nimbora.modules.infra.workflow_types import PlanRef, StackRef
 from nimbora.modules.orgs import service as orgs
 from nimbora.modules.orgs.schemas import OrgContext
 from nimbora.modules.projects import service as projects
 from nimbora.modules.providers import service as providers
+from nimbora.modules.providers.aws import templates
 
 _log = get_logger("nimbora.infra")
 PLAN_TTL = timedelta(hours=24)
@@ -79,6 +81,17 @@ class AwsTarget:
 
 
 @dataclass(frozen=True, slots=True)
+class SiteTarget:
+    """What deployments need to publish a static release to S3 + CloudFront."""
+
+    connection: providers.InfraConnection
+    region: str
+    bucket: str
+    distribution_id: str
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
 class DatabaseEnv:
     """How the app reaches its database. The password stays in Secrets Manager: ECS injects it
     at task start from ``secret_arn`` (JSON key ``password``)."""
@@ -106,6 +119,8 @@ def _stack_out(stack: InfraStack, open_plan_id: uuid.UUID | None) -> StackOut:
             "environment_id": stack.environment_id, "listener_port": stack.listener_port,
             "spec": stack.spec or {}, "outputs": stack.outputs or {},
             "last_applied_at": stack.last_applied_at, "open_plan_id": open_plan_id,
+            "drift_status": stack.drift_status, "drift": stack.drift or [],
+            "drift_checked_at": stack.drift_checked_at, "drift_error": stack.drift_error,
             "created_at": stack.created_at,
         }
     )  # fmt: skip
@@ -357,6 +372,10 @@ async def request_service_plan(
         )
     project = await projects.get_project(db, ctx, body.project)
     env = await projects.get_environment_row(db, ctx, project, body.environment)
+    if await _env_stack(db, ctx.org_id, env.id, "site") is not None:
+        raise ConflictError(
+            "This environment is hosted as a static site on AWS. Remove that first."
+        )
     label = f"{project.slug}-{env.name}"[:80]
     stack = (
         await db.execute(
@@ -524,20 +543,114 @@ async def request_postgres_plan(
 async def environment_target(
     db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
 ) -> tuple[str, str | None, uuid.UUID | None]:
-    """(kind, region, stack_id) for status pages: ("aws", region, id) or ("local", None, None)."""
-    stack = (
-        await db.execute(
-            select(InfraStack).where(
-                InfraStack.org_id == org_id,
-                InfraStack.kind == "service",
-                InfraStack.environment_id == environment_id,
-                InfraStack.status != "destroyed",
-            )
-        )
-    ).scalar_one_or_none()
+    """(kind, region, stack_id) for status pages: "aws" (ECS), "site" (S3 + CloudFront), or
+    "local"."""
+    for kind, label in (("service", "aws"), ("site", "site")):
+        stack = await _env_stack(db, org_id, environment_id, kind)
+        if stack is not None:
+            return label, stack.region, stack.id
+    return "local", None, None
+
+
+async def site_target_for(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> SiteTarget | None:
+    stack = await _env_stack(db, org_id, environment_id, "site")
     if stack is None:
-        return "local", None, None
-    return "aws", stack.region, stack.id
+        return None
+    out = stack.outputs or {}
+    if stack.status != "ready" or not out.get("distribution_id"):
+        raise ConflictError(
+            "This environment's site resources are not ready. Finish their plan first."
+        )
+    conn = await providers.connection_for_infra(db, org_id, stack.connection_id)
+    return SiteTarget(
+        connection=conn, region=stack.region, bucket=str(out["bucket"]),
+        distribution_id=str(out["distribution_id"]), url=f"https://{out['domain_name']}/",
+    )  # fmt: skip
+
+
+async def request_site_plan(
+    db: AsyncSession, ctx: OrgContext, body: SitePlanIn, *, meta: RequestMeta,
+    temporal: TemporalConnection,
+) -> PlanOut:  # fmt: skip
+    """Plan S3 + CloudFront for an environment whose builds are static sites."""
+    conn = await providers.connection_for_infra(db, ctx.org_id, body.connection_id)
+    if not conn.sites_ready:
+        raise ConflictError(
+            "This connection's role predates static sites. Update the CloudFormation stack with "
+            "the current template, then verify the connection again."
+        )
+    project = await projects.get_project(db, ctx, body.project)
+    env = await projects.get_environment_row(db, ctx, project, body.environment)
+    if await _env_stack(db, ctx.org_id, env.id, "service") is not None:
+        raise ConflictError("This environment runs as an app on AWS. Remove that first.")
+    label = f"{project.slug}-{env.name}"[:80]
+    stack = await _env_stack(db, ctx.org_id, env.id, "site")
+    if stack is not None and stack.connection_id != conn.id:
+        if stack.status in ("ready", "failed"):
+            raise ConflictError("This site is hosted through another connection. Destroy it first.")
+        await db.delete(stack)
+        await db.flush()
+        stack = None
+    if stack is None:
+        stack_id = uuid7()
+        stack = InfraStack(
+            id=stack_id, org_id=ctx.org_id, connection_id=conn.id, kind="site",
+            region=conn.default_region, label=label, environment_id=env.id, status="empty",
+            spec={}, outputs={}, state_key=f"nimbora/{stack_id}/site.tfstate",
+        )  # fmt: skip
+        db.add(stack)
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            await db.rollback()
+            raise ConflictError("Another request is setting this up. Try again.") from exc
+    spec: dict[str, object] = {
+        "environment_id": env.id.hex, "label": label, "price_class": body.price_class,
+        "bucket_name": templates.site_bucket_name(conn.account_id, env.id),
+    }  # fmt: skip
+    return await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
+
+
+async def request_replan(
+    db: AsyncSession, ctx: OrgContext, stack_id: uuid.UUID, *, meta: RequestMeta,
+    temporal: TemporalConnection,
+) -> PlanOut:  # fmt: skip
+    """Plan the stack again with its last applied settings (repairs drift, retries failures)."""
+    stack = await _get_stack(db, ctx, stack_id)
+    if stack.status not in ("ready", "failed") or not stack.spec:
+        raise ConflictError("This stack has no applied settings to plan again.")
+    await providers.connection_for_infra(
+        db, ctx.org_id, stack.connection_id, apps=stack.kind in ("service", "postgres")
+    )
+    return await _new_plan(db, ctx, stack, "apply", dict(stack.spec), meta=meta, temporal=temporal)
+
+
+async def request_drift_check(
+    db: AsyncSession, ctx: OrgContext, stack_id: uuid.UUID, *, meta: RequestMeta,
+    temporal: TemporalConnection,
+) -> StackOut:  # fmt: skip
+    stack = await _get_stack(db, ctx, stack_id)
+    if stack.status not in ("ready", "failed"):
+        raise ConflictError("Only stacks with applied resources can drift.")
+    client = await temporal.client()
+    audit.record(
+        db, meta=meta, actor=ctx.principal.actor(), action="infra.drift_check_requested",
+        org_id=ctx.org_id, target_type="infra_stack", target_id=stack.id,
+    )  # fmt: skip
+    out = _stack_out(stack, (await _open_plan_ids(db, [stack.id])).get(stack.id))
+    await db.commit()
+    try:
+        await client.start_workflow(
+            "CheckStackDrift",
+            StackRef(str(stack.id), str(stack.org_id)),
+            id=f"drift-{stack.id}-{uuid7().hex[:8]}",
+            task_queue=temporal.task_queue,
+        )
+    except Exception as exc:
+        raise ServiceUnavailableError("The workflow service is unavailable. Try again.") from exc
+    return out
 
 
 async def request_destroy_plan(
@@ -674,7 +787,7 @@ async def _on_environments_deleting(db: AsyncSession, payload: events.ResourceDe
             await db.execute(
                 select(InfraStack).where(
                     InfraStack.org_id == payload.org_id,
-                    InfraStack.kind.in_(("service", "postgres")),
+                    InfraStack.kind.in_(("service", "postgres", "site")),
                     InfraStack.environment_id.in_(payload.environment_ids),
                 )
             )
