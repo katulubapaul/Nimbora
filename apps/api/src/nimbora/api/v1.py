@@ -13,6 +13,7 @@ from nimbora.modules.projects import router as projects
 from nimbora.modules.providers import router as providers
 from nimbora.modules.sources import router as sources
 from nimbora.modules.system import router as system
+from nimbora.modules.variables import router as variables
 
 API_V1_PREFIX = "/api/v1"
 
@@ -29,6 +30,7 @@ router.include_router(builds.router)
 router.include_router(deployments.router)
 router.include_router(providers.router)
 router.include_router(infra.router)
+router.include_router(variables.router)
 router.include_router(webhooks.router)
 
 probes_router = system.probes_router

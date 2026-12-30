@@ -143,3 +143,22 @@ export const networkPlan = z.object({
       "Use a private network from /16 to /20, e.g. 10.40.0.0/16.",
     ),
 });
+
+// Mirrors nimbora.core.env_names: names Nimbora or the platform set cannot be overridden.
+const RESERVED_PREFIXES = ["NIMBORA_", "AWS_", "ECS_"];
+export const MAX_VARIABLE_BYTES = 32 * 1024;
+
+export const variableSet = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(/^[A-Z_][A-Z0-9_]{0,127}$/, "Use UPPER_SNAKE_CASE: letters, digits, and underscores.")
+    .refine((n) => n !== "PORT" && !RESERVED_PREFIXES.some((p) => n.startsWith(p)), {
+      message: "Nimbora or the platform sets this name; choose another.",
+    }),
+  value: z
+    .string()
+    .refine((v) => new TextEncoder().encode(v).length <= MAX_VARIABLE_BYTES, "Values can be at most 32 KiB.")
+    .refine((v) => !v.includes("\u0000"), "Values cannot contain NUL characters."),
+  secret: z.boolean(),
+});

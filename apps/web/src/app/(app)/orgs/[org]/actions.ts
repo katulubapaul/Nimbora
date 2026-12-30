@@ -20,6 +20,7 @@ import {
   orgSchema,
   projectSchema,
   sourceSchema,
+  variableSchema,
 } from "@/lib/api/schemas";
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
@@ -36,6 +37,7 @@ import {
   roleChange,
   specConfirm,
   tokenCreate,
+  variableSet,
 } from "@/lib/validation";
 
 // Bound arguments (org slug, IDs) come back from the browser and could be altered. That is fine:
@@ -590,4 +592,42 @@ export async function replanStack(org: string, stack: string, _p: FormState, _fd
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   redirect(`/orgs/${org}/infra/plans/${result.data.id}`);
+}
+
+// --- variables and secrets (Phase 5a) -----------------------------------------------------------
+
+export async function setVariable(
+  org: string,
+  project: string,
+  env: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const input = variableSet.safeParse({
+    name: String(fd.get("name") ?? ""),
+    value: String(fd.get("value") ?? ""),
+    secret: fd.get("secret") === "on",
+  });
+  if (!input.success) return fromZodError(input.error);
+  const { name, ...body } = input.data;
+  const api = await sessionApi();
+  const result = await api.request("PUT", `${envPath(org, project, env)}/variables/${seg(name)}`, variableSchema, { body });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Saved ${name}. It applies on the next deployment.`);
+}
+
+export async function deleteVariable(
+  org: string,
+  project: string,
+  env: string,
+  name: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.delete(`${envPath(org, project, env)}/variables/${seg(name)}`);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Deleted ${name}. It is removed on the next deployment.`);
 }

@@ -14,6 +14,7 @@ from temporalio.exceptions import ApplicationError
 
 from nimbora.core.db import utcnow
 from nimbora.core.deps import set_tenant
+from nimbora.core.env_names import DATABASE_NAMES
 from nimbora.core.errors import NimboraError
 from nimbora.core.runtime import Runtime
 from nimbora.modules.deployments import aws_ecs, aws_images, aws_sites, service
@@ -46,7 +47,8 @@ from nimbora.modules.deployments.workflow_types import (
 from nimbora.modules.infra import service as infra
 from nimbora.modules.orgs import service as orgs
 from nimbora.modules.projects import service as projects
-from nimbora.modules.providers.aws import sts
+from nimbora.modules.providers.aws import app_secrets, sts
+from nimbora.modules.variables import runtime as variables
 
 FINAL = ("succeeded", "failed", "rejected", "canceled")
 
@@ -203,7 +205,21 @@ class DeploymentActivities:
             image_ref, digest, port, version = (
                 release.image_ref, release.image_digest, release.port, release.version,
             )  # fmt: skip
+            env = await self._variables(db, d)
             await db.commit()
+        if target.database is not None:
+            clash = sorted(set(env.all()) & DATABASE_NAMES)
+            if clash:
+                raise user_error(
+                    f"{', '.join(clash)} would override the settings of this environment's "
+                    "database. Delete those variables, then deploy again."
+                )
+        if env.secrets and not target.connection.app_secrets_ready:
+            raise user_error(
+                "This environment has secrets, but the AWS connection's role predates secrets "
+                "on ECS. Update the CloudFormation stack with the current template (5a-1), "
+                "verify the connection again, then deploy."
+            )
         creds = await self._aws_session(target, d)
         ecr = sts.client(settings, "ecr", target.region, creds)
         ecs = sts.client(settings, "ecs", target.region, creds)
@@ -223,6 +239,18 @@ class DeploymentActivities:
             raise user_error(
                 "The image runs as root. Nimbora only runs images with a non-root USER."
             )
+        secret_refs: dict[str, str] = {}
+        if env.secrets:
+            sm = sts.client(settings, "secretsmanager", target.region, creds)
+            try:
+                written = await asyncio.to_thread(
+                    app_secrets.write, sm, environment_id=d.environment_id,
+                    kms_key_id=target.connection.secrets_key_alias, values=env.secrets,
+                    token=str(d.id),
+                )  # fmt: skip
+            except app_secrets.AppSecretsError as exc:
+                raise user_error(str(exc)) from exc
+            secret_refs = {k: written.value_from(k) for k in env.secrets}
         try:
             task_definition = await asyncio.to_thread(
                 aws_ecs.register_task_definition, ecs, family=target.task_family,
@@ -234,6 +262,7 @@ class DeploymentActivities:
                     name=target.database.name, username=target.database.username,
                     secret_arn=target.database.secret_arn,
                 ) if target.database else None,
+                variables=env.plain, secret_refs=secret_refs,
             )  # fmt: skip
             await asyncio.to_thread(
                 aws_ecs.update_service, ecs, cluster=target.cluster_arn,
@@ -281,12 +310,19 @@ class DeploymentActivities:
                 )
             await asyncio.sleep(settings.ecs_poll_seconds)
 
+    async def _variables(self, db: AsyncSession, d: Deployment) -> variables.ResolvedVariables:
+        try:
+            return await variables.resolve(db, self.runtime.settings, d.org_id, d.environment_id)
+        except variables.VariablesUnavailableError as exc:
+            raise user_error(str(exc)) from exc
+
     @activity.defn(name=ACT_START)
     async def start_container(self, inp: DeployInput) -> Started:
         async with self.runtime.db.sessionmaker() as db:
             d, release = await self._load(db, inp.deployment_id, inp.org_id)
             org_id, project_id, env_id, dep_id = d.org_id, d.project_id, d.environment_id, d.id
             image, port = f"{release.image_ref}@{release.image_digest}", release.port
+            env = await self._variables(db, d)
             await db.commit()
 
         async def beat() -> None:
@@ -304,6 +340,7 @@ class DeploymentActivities:
                     deployment_id=dep_id,
                     image=image,
                     port=port,
+                    env=env.all(),
                 )
         except AgentError as exc:
             raise agent_failure(exc) from exc

@@ -50,8 +50,9 @@ class A:
         )
 
     async def deploy(
-        self, digest: str = DIGEST_OK, deployment: uuid.UUID | None = None, org: uuid.UUID = ORG
-    ) -> httpx.Response:
+        self, digest: str = DIGEST_OK, deployment: uuid.UUID | None = None, org: uuid.UUID = ORG,
+        env: dict[str, str] | None = None,
+    ) -> httpx.Response:  # fmt: skip
         return await self.call(
             "POST",
             "/v1/deploy",
@@ -62,6 +63,7 @@ class A:
                 "deployment_id": str(deployment or uuid.uuid4()),
                 "image": image(digest, org),
                 "port": self.port,
+                **({"env": env} if env is not None else {}),
             },
         )
 
@@ -299,3 +301,37 @@ def test_container_names_are_valid_dns_labels() -> None:
     name = policy.container_name(uuid.uuid4())
     assert len(name) <= 63
     assert policy.is_managed_name(name)
+
+
+async def test_app_variables_reach_the_container_and_port_wins(agent: A) -> None:
+    r = await agent.deploy(env={"DATABASE_URL": "postgres://x", "API_KEY": "s3cret-value"})
+    assert r.status_code == 200, r.text
+    assert agent.docker.created_bodies[0]["Env"] == [
+        "API_KEY=s3cret-value", "DATABASE_URL=postgres://x", f"PORT={agent.port}",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("env", "fragment"),
+    [
+        ({"PORT": "1"}, "cannot be overridden"),
+        ({"NIMBORA_X": "1"}, "cannot be overridden"),
+        ({"bad-name": "1"}, "UPPER_SNAKE_CASE"),
+        ({"BIG": "v" * (32 * 1024 + 1)}, "larger than 32 KiB"),
+    ],
+)
+async def test_agent_refuses_unsafe_variables(agent: A, env: dict[str, str], fragment: str) -> None:
+    r = await agent.deploy(env=env)
+    assert r.status_code == 422
+    assert fragment in r.json()["error"]
+    assert agent.docker.created_bodies == []
+
+
+async def test_agent_validation_errors_never_echo_the_body(agent: A) -> None:
+    r = await agent.call(
+        "POST", "/v1/deploy",
+        {"org_id": "nope", "image": "x", "port": 1, "env": {"API_KEY": "s3cret-value"}},
+    )  # fmt: skip
+    assert r.status_code == 422
+    assert "s3cret-value" not in r.text
+    assert r.json()["error"].startswith("Invalid request (")

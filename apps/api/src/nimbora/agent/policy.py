@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from nimbora.core.config import Settings
+from nimbora.core.env_names import env_problem
 
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
@@ -93,13 +94,23 @@ def labels(
     }
 
 
+def check_env(env: dict[str, str]) -> None:
+    """The app's own variables: valid names, no overrides of what Nimbora sets, within limits."""
+    problem = env_problem(env)
+    if problem:
+        raise PolicyError(problem)
+
+
 def container_body(
-    settings: Settings, *, image: str, port: int, network: str, container_labels: dict[str, str]
-) -> dict[str, Any]:
+    settings: Settings, *, image: str, port: int, network: str, container_labels: dict[str, str],
+    env: dict[str, str] | None = None,
+) -> dict[str, Any]:  # fmt: skip
     """The only container configuration the agent ever creates."""
+    app_env = env or {}
+    check_env(app_env)
     return {
         "Image": image,
-        "Env": [f"PORT={port}"],
+        "Env": [f"{k}={v}" for k, v in sorted(app_env.items())] + [f"PORT={port}"],
         "ExposedPorts": {f"{port}/tcp": {}},
         "Labels": container_labels,
         "HostConfig": {

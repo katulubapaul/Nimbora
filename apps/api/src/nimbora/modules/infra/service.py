@@ -492,6 +492,11 @@ async def _env_stack(
     ).scalar_one_or_none()
 
 
+async def has_database(db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID) -> bool:
+    """Whether a database stack exists for the environment (planned, ready, or failed)."""
+    return await _env_stack(db, org_id, environment_id, "postgres") is not None
+
+
 async def request_postgres_plan(
     db: AsyncSession, ctx: OrgContext, body: PostgresPlanIn, *, meta: RequestMeta,
     temporal: TemporalConnection,

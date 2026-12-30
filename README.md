@@ -17,19 +17,20 @@ checks, policy enforcement, audit logging, and human approval for sensitive oper
 projects, environments, API tokens, an audit log, GitHub App connection, archive uploads,
 automatic detection of how an app should be built and run, container image builds with rootless
 BuildKit, and deployments of those images to the local Docker host with rollbacks and approvals.
-Deployed apps are served over plain HTTP at `*.apps.localhost:8080` only, and get no
-environment variables, secrets, or databases yet.**
+Phase 4 adds AWS (tested against emulators only) and Phase 5a environment variables and
+secrets. Locally deployed apps are served over plain HTTP at `*.apps.localhost:8080`.**
 See the [roadmap](docs/roadmap.md).
 
 | Works today | Not built yet |
 |---|---|
 | Accounts (email + password or GitHub), sessions, org-scoped API tokens | MFA, email delivery |
-| Organizations, roles (owner/admin/developer/viewer), invitation links | App environment variables, secrets, and databases for deployed apps |
+| Organizations, roles (owner/admin/developer/viewer), invitation links | KMS-held secrets key and key rotation (Phase 7) |
 | Container image builds (rootless BuildKit, bundled registry, live logs, builds on push) | Per-organization builders, restricted build egress |
 | GitHub App connection, archive uploads, app detection (Node, Python, Go, Docker, static) | Verification against real GitHub (tested against a simulated GitHub so far) |
 | Projects and environments; deploy, roll back, and approve releases on the local Docker host or AWS | Redis on AWS, HTTPS for AWS apps (Phase 5) |
+| Environment variables and write-only secrets (encrypted at rest; Secrets Manager on ECS) | |
 | AWS: account connections, approved OpenTofu plans for networks, apps on ECS Fargate, PostgreSQL on RDS, static sites on S3 + CloudFront, drift reports (tested against AWS emulators, not real AWS yet) | |
-| Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, secrets, cost (Phase 5) |
+| Append-only audit log, Postgres row-level security, auth rate limits | Monitoring, domains, scanning, cost (Phase 5) |
 | Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |
 
 ## Quick start
@@ -41,6 +42,7 @@ cp deploy/compose/.env.example deploy/compose/.env
 # Edit deploy/compose/.env and set POSTGRES_PASSWORD, NIMBORA_APP_DB_PASSWORD,
 # NIMBORA_REGISTRY_PASSWORD, NIMBORA_DEPLOY_AGENT_TOKEN, and NIMBORA_SECRET_KEY to random values:
 #   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+# Optional, for app secrets: NIMBORA_SECRETS_KEY=$(openssl rand -base64 32)
 docker compose -f deploy/compose/docker-compose.yml up -d --build
 ```
 

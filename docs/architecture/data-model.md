@@ -172,9 +172,12 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
 
 ## Phase 5 tables
 
-- `secrets`: `org_id`, `environment_id`, `name`, `ciphertext bytea`, `data_key_id`, `version`,
-  `created_by`. Plaintext never stored.
-- `data_keys`: `org_id`, `wrapped_key bytea`, `kek_ref`, `created_at`, `rotated_at`.
+- `org_data_keys` (implemented, migration `0011`, RLS): `org_id` (primary key), `kek_id` (short
+  hash identifying the instance key), `wrapped_key bytea`, `created_at`.
+- `environment_variables` (implemented, migration `0011`, RLS): `org_id`, `project_id`,
+  `environment_id` (CASCADE), `name` (unique per environment), `secret`, `value` (plain only),
+  `ciphertext bytea` (secrets only; a check constraint enforces one or the other),
+  `updated_by_user_id`, timestamps. Secret plaintext is never stored.
 - `domains`, `certificates`, `alert_rules`, `notification_channels`, `scan_results`,
   `findings`, `budgets`, `cost_snapshots`.
 

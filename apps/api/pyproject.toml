@@ -109,10 +109,10 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Module dependency order: deployments -> infra -> providers -> builds -> detection -> sources -> projects -> orgs -> identity -> audit"
+name = "Module dependency order: deployments -> variables -> infra -> providers -> builds -> detection -> sources -> projects -> orgs -> identity -> audit"
 type = "layers"
 containers = ["nimbora.modules"]
-layers = ["deployments", "infra", "providers", "builds", "detection", "sources", "projects", "orgs", "identity", "audit"]
+layers = ["deployments", "variables", "infra", "providers", "builds", "detection", "sources", "projects", "orgs", "identity", "audit"]
 
 [[tool.importlinter.contracts]]
 name = "Workflow code imports only the standard library, temporalio, and workflow types"
@@ -143,10 +143,17 @@ forbidden_modules = ["nimbora.modules.providers.models", "nimbora.modules.deploy
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+name = "variables does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.variables"]
+forbidden_modules = ["nimbora.modules.infra.models", "nimbora.modules.providers.models", "nimbora.modules.deployments.models", "nimbora.modules.builds.models", "nimbora.modules.detection.models", "nimbora.modules.sources.models", "nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "Only the worker side calls AWS: the API's routers and services never import boto3"
 type = "forbidden"
-source_modules = ["nimbora.main", "nimbora.api", "nimbora.modules.providers.router", "nimbora.modules.providers.service", "nimbora.modules.infra.router", "nimbora.modules.infra.service", "nimbora.modules.deployments.router", "nimbora.modules.deployments.service"]
-forbidden_modules = ["boto3", "botocore", "nimbora.modules.providers.aws.sts", "nimbora.modules.providers.activities", "nimbora.modules.infra.activities", "nimbora.modules.infra.tofu", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.aws_images", "nimbora.modules.deployments.aws_ecs", "nimbora.modules.deployments.aws_sites"]
+source_modules = ["nimbora.main", "nimbora.api", "nimbora.modules.providers.router", "nimbora.modules.providers.service", "nimbora.modules.infra.router", "nimbora.modules.infra.service", "nimbora.modules.deployments.router", "nimbora.modules.deployments.service", "nimbora.modules.variables.router", "nimbora.modules.variables.service"]
+forbidden_modules = ["boto3", "botocore", "nimbora.modules.variables.runtime", "nimbora.modules.providers.aws.sts", "nimbora.modules.providers.aws.app_secrets", "nimbora.modules.providers.activities", "nimbora.modules.infra.activities", "nimbora.modules.infra.tofu", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.aws_images", "nimbora.modules.deployments.aws_ecs", "nimbora.modules.deployments.aws_sites"]
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]

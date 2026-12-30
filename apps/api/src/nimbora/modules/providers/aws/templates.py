@@ -14,11 +14,12 @@ ROLE_ARN = re.compile(
     r"^arn:aws:iam::(?P<account>[0-9]{12}):role/(?:[A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$"
 )
 # Bump when the role's permissions change; verification records which version a role has.
-TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1", "4d-1", "4e-1")  # oldest first
+TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1", "4d-1", "4e-1", "5a-1")  # oldest first
 INFRA_MIN_VERSION = "4b-1"  # roles older than this cannot run OpenTofu plans
 ECS_MIN_VERSION = "4c-1"  # roles older than this cannot run apps on ECS
 DATABASE_MIN_VERSION = "4d-1"  # roles older than this cannot create databases
 SITES_MIN_VERSION = "4e-1"  # roles older than this cannot host static sites
+APP_SECRETS_MIN_VERSION = "5a-1"  # roles older than this cannot give apps on ECS secrets
 TEMPLATE_VERSION = TEMPLATE_VERSIONS[-1]
 
 
@@ -42,6 +43,15 @@ def supports_databases(version: str | None) -> bool:
 
 def supports_sites(version: str | None) -> bool:
     return _at_least(version, SITES_MIN_VERSION)
+
+
+def supports_app_secrets(version: str | None) -> bool:
+    return _at_least(version, APP_SECRETS_MIN_VERSION)
+
+
+def app_secret_name(environment_id: uuid.UUID) -> str:
+    """The Secrets Manager secret holding an environment's secret variables (template 5a+)."""
+    return f"nimbora/{environment_id}/app"
 
 
 def site_bucket_name(account_id: str, environment_id: uuid.UUID) -> str:
@@ -438,6 +448,39 @@ def _sites_policy(connection_id: uuid.UUID) -> dict[str, Any]:
     }
 
 
+def _app_secrets_policy() -> dict[str, Any]:
+    """Phase 5a: one Secrets Manager secret per environment, named nimbora/*, holding the app's
+    secret variables. Encrypted with SecretsKey (the access role already may use it)."""
+    secrets = _arn("secretsmanager", "secret:nimbora/*")
+    return {
+        "PolicyName": "nimbora-app-secrets",
+        "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Sid": "CreateTaggedSecrets",
+                    "Effect": "Allow",
+                    "Action": ["secretsmanager:CreateSecret", "secretsmanager:TagResource"],
+                    "Resource": secrets,
+                    "Condition": {"StringEquals": REQUEST_TAG},
+                },
+                {
+                    "Sid": "ManageTaggedSecrets",
+                    "Effect": "Allow",
+                    "Action": [
+                        "secretsmanager:PutSecretValue",
+                        "secretsmanager:DescribeSecret",
+                        "secretsmanager:DeleteSecret",
+                        "secretsmanager:RestoreSecret",
+                    ],
+                    "Resource": secrets,
+                    "Condition": {"StringEquals": MANAGED_TAG},
+                },
+            ],
+        },
+    }
+
+
 def _task_execution_role(connection_id: uuid.UUID) -> dict[str, Any]:
     """Used by ECS to pull Nimbora's images and write logs; apps get no AWS permissions."""
     return {
@@ -491,6 +534,13 @@ def _task_execution_role(connection_id: uuid.UUID) -> dict[str, Any]:
                                 "Resource": _arn("secretsmanager", "secret:rds!db-*"),
                             },
                             {
+                                # Apps' secret variables (5a). Nimbora writes them; apps only
+                                # receive them as environment variables at task start.
+                                "Effect": "Allow",
+                                "Action": ["secretsmanager:GetSecretValue"],
+                                "Resource": _arn("secretsmanager", "secret:nimbora/*"),
+                            },
+                            {
                                 "Effect": "Allow",
                                 "Action": ["kms:Decrypt"],
                                 "Resource": {"Fn::GetAtt": ["SecretsKey", "Arn"]},
@@ -529,8 +579,8 @@ def cloudformation_template(
         "AWSTemplateFormatVersion": "2010-09-09",
         "Description": (
             f"Lets Nimbora assume a role in this account (template {TEMPLATE_VERSION}): "
-            "OpenTofu state, networks tagged managed-by=nimbora, apps on ECS, PostgreSQL, and "
-            "static sites named nimbora-*."
+            "OpenTofu state, networks tagged managed-by=nimbora, apps on ECS, PostgreSQL, "
+            "static sites, and app secrets named nimbora-*."
         ),
         "Resources": {
             "StateBucket": {
@@ -602,6 +652,7 @@ def cloudformation_template(
                         _apps_policy(connection_id),
                         _databases_policy(),
                         _sites_policy(connection_id),
+                        _app_secrets_policy(),
                     ],
                     "Tags": [
                         {"Key": "managed-by", "Value": "nimbora"},

@@ -67,6 +67,7 @@ DeploymentWrite = Annotated[OrgContext, Depends(require(Permission.DEPLOYMENT_WR
 DeploymentApprove = Annotated[OrgContext, Depends(require(Permission.DEPLOYMENT_APPROVE))]
 CloudRead = Annotated[OrgContext, Depends(require(Permission.CLOUD_READ))]
 CloudWrite = Annotated[OrgContext, Depends(require(Permission.CLOUD_WRITE))]
+VariablesWrite = Annotated[OrgContext, Depends(require(Permission.VARIABLES_WRITE))]
 InfraRead = Annotated[OrgContext, Depends(require(Permission.INFRA_READ))]
 InfraWrite = Annotated[OrgContext, Depends(require(Permission.INFRA_WRITE))]
 InfraApprove = Annotated[OrgContext, Depends(require(Permission.INFRA_APPROVE))]

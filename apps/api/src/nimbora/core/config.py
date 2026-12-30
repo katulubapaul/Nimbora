@@ -9,6 +9,8 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from nimbora.core.crypto import CryptoError, parse_key
+
 DEV_SECRET_KEY = "insecure-development-key-do-not-use-in-production"  # noqa: S105
 MIN_SECRET_KEY_LENGTH = 32
 
@@ -149,6 +151,11 @@ class Settings(BaseSettings):
     ecs_poll_seconds: float = Field(default=10.0, ge=0.1, le=60)
     image_copy_max_bytes: int = Field(default=10 * 1024**3, ge=1024**2)  # per image
 
+    # Key-encryption key for secrets stored in Nimbora (Phase 5a): 32 random bytes, base64.
+    # Unset: secret variables cannot be stored. Generate: python -c "import base64,os;
+    # print(base64.b64encode(os.urandom(32)).decode())"
+    secrets_key: SecretStr | None = None
+
     signup_enabled: bool = True
     session_idle_days: int = Field(default=7, ge=1, le=90)
     session_absolute_days: int = Field(default=30, ge=1, le=365)
@@ -193,6 +200,7 @@ class Settings(BaseSettings):
         "aws_principal_arn",
         "aws_endpoint_url",
         "aws_ca_bundle",
+        "secrets_key",
         mode="before",
     )
     @classmethod
@@ -214,6 +222,16 @@ class Settings(BaseSettings):
         if not value.startswith("https://") and not value.startswith("http://127.0.0.1"):
             raise ValueError("GitHub URLs must use https://")
         return value.rstrip("/")
+
+    @field_validator("secrets_key")
+    @classmethod
+    def _validate_secrets_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            try:
+                parse_key(value.get_secret_value())
+            except CryptoError as exc:
+                raise ValueError(f"NIMBORA_SECRETS_KEY is not usable: {exc}") from None
+        return value
 
     @field_validator("public_web_url")
     @classmethod

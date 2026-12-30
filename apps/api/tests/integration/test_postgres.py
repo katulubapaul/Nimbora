@@ -35,6 +35,10 @@ async def test_database_for_an_app_on_aws(e: E) -> None:
     early = await e.api.post("/orgs/acme/infra/postgres-plans", e.owner, json=PG)
     assert early.status_code == 409  # the environment does not run on AWS yet
     await run_on_aws(e)
+    variables = f"{ENV_URL}/variables"
+    # Without a Nimbora database, PG* variables are the app's own business.
+    r = await e.api.request("PUT", f"{variables}/PGUSER", e.owner, json={"value": "me"})
+    assert r.status_code == 200, r.text
 
     plan = await plan_pg(e)
     assert plan["stack_name"] == "postgres-web-production"
@@ -71,6 +75,15 @@ async def test_database_for_an_app_on_aws(e: E) -> None:
         s["service"]["outputs"]["task_security_group_id"]
     ]
     assert rule.get("IpRanges", []) == []  # no CIDR access at all
+
+    # Now Nimbora sets PG*: new ones are refused, and an old one blocks deployments.
+    r = await e.api.request("PUT", f"{variables}/PGHOST", e.owner, json={"value": "x"})
+    assert r.status_code == 409
+    assert "database" in r.json()["detail"]
+    clash = await e.deploy(build_id=await e.build(marker="clash"))
+    assert clash["status"] == "failed"
+    assert "PGUSER would override" in clash["error"]
+    assert (await e.api.delete(f"{variables}/PGUSER", e.owner)).status_code == 204
 
     # Deployments now hand the app its database; the password only as an ECS secret reference.
     d = await e.deploy(build_id=await e.build(marker="db"))

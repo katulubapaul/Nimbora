@@ -28,6 +28,7 @@ class Permission(StrEnum):
     DEPLOYMENT_APPROVE = "deployment:approve"  # never granted to API tokens: approvals are human
     CLOUD_READ = "cloud:read"
     CLOUD_WRITE = "cloud:write"  # never granted to API tokens: connecting accounts is human
+    VARIABLES_WRITE = "variables:write"  # set and delete environment variables and secrets
     INFRA_READ = "infra:read"
     INFRA_WRITE = "infra:write"  # request plans
     INFRA_APPROVE = "infra:approve"  # never granted to API tokens: approvals are human
@@ -53,6 +54,7 @@ _DEVELOPER = _VIEWER | {
     Permission.PROJECT_WRITE,
     Permission.ENVIRONMENT_WRITE,
     Permission.DEPLOYMENT_WRITE,
+    Permission.VARIABLES_WRITE,
 }
 _ADMIN = _DEVELOPER | {
     Permission.ORG_WRITE,

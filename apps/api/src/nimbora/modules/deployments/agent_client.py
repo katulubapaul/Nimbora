@@ -68,6 +68,7 @@ class AgentClient:
         deployment_id: uuid.UUID,
         image: str,
         port: int,
+        env: dict[str, str] | None = None,
     ) -> str:
         data = await self._call(
             "POST",
@@ -79,6 +80,7 @@ class AgentClient:
                 "deployment_id": str(deployment_id),
                 "image": image,
                 "port": port,
+                "env": env or {},
             },
         )
         return str(data["container"])

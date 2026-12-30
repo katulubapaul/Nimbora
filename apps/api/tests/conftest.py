@@ -19,6 +19,8 @@ UNREACHABLE_REDIS = "redis://127.0.0.1:1/0"
 pytest_plugins = ["tests.integration.ecs_fixtures"]
 
 SettingsFactory = Callable[..., Settings]
+# A fixed instance key for tests (32 bytes, base64). Tests without one pass secrets_key=None.
+TEST_SECRETS_KEY = "bmltYm9yYS10ZXN0LXNlY3JldHMta2V5LTMyLWJ5dGU="
 
 
 @pytest.fixture
@@ -31,6 +33,7 @@ def make_settings() -> SettingsFactory:
             "redis_url": UNREACHABLE_REDIS,
             "readiness_timeout_seconds": 0.5,
             "log_format": "console",
+            "secrets_key": TEST_SECRETS_KEY,
         }
         values.update(overrides)
         return Settings(_env_file=None, **values)

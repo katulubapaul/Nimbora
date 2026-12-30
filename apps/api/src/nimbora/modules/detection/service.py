@@ -199,3 +199,13 @@ async def confirm(
         metadata={"runtime": spec.runtime, "framework": spec.framework},
     )  # fmt: skip
     return await _out(db, row)
+
+
+async def expected_env_vars(db: AsyncSession, ctx: OrgContext, project_slug: str) -> list[str]:
+    """Variable names the project's confirmed settings say the app reads (may be empty)."""
+    project = await projects.get_project(db, ctx, project_slug)
+    found = await latest_confirmed(db, ctx.org_id, project.id)
+    if found is None:
+        return []
+    names = found[0].get("env_vars") or []
+    return [str(n) for n in names if isinstance(n, str)]
