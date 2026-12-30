@@ -320,7 +320,11 @@ async def request_network_plan(
             raise ConflictError("Another request is creating this network. Try again.") from exc
     if not body.load_balancer and stack.status == "ready" and await _live_services(db, stack):
         raise ConflictError("Apps run behind this network's load balancer. Destroy them first.")
-    spec = {"cidr_block": body.cidr_block, "load_balancer": body.load_balancer}
+    spec: dict[str, object] = {"cidr_block": body.cidr_block, "load_balancer": body.load_balancer}
+    if (stack.spec or {}).get("https"):
+        if not body.load_balancer:
+            raise ConflictError("Custom domains use this load balancer. Remove them first.")
+        spec["https"] = True  # keep the HTTPS listener custom domains rely on
     return await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
 
 
@@ -429,6 +433,7 @@ async def request_service_plan(
         "load_balancer_arn": out["load_balancer_arn"],
         "load_balancer_security_group_id": out["load_balancer_security_group_id"],
         "cluster_arn": out["cluster_arn"], "execution_role_arn": conn.execution_role_arn,
+        **_domain_settings(stack),
     }  # fmt: skip
     return await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
 
@@ -614,8 +619,107 @@ async def request_site_plan(
     spec: dict[str, object] = {
         "environment_id": env.id.hex, "label": label, "price_class": body.price_class,
         "bucket_name": templates.site_bucket_name(conn.account_id, env.id),
+        **_domain_settings(stack),
     }  # fmt: skip
     return await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
+
+
+# --- custom domains (Phase 5b) ------------------------------------------------------------------
+
+# Stack settings owned by custom domains. Planning a service or site again keeps them, so only a
+# domain plan attaches or detaches names.
+DOMAIN_KEYS = ("hostnames", "certificate_arn", "https_listener_arn", "rule_priority")
+
+
+def _domain_settings(stack: InfraStack) -> dict[str, object]:
+    return {k: v for k, v in (stack.spec or {}).items() if k in DOMAIN_KEYS}
+
+
+@dataclass(frozen=True, slots=True)
+class DomainTarget:
+    """Where an environment's custom domains attach: its ECS service or its static site."""
+
+    kind: str  # "service" | "site"
+    stack_id: uuid.UUID
+    stack_status: str
+    connection: providers.InfraConnection
+    certificate_region: str  # CloudFront only accepts certificates from us-east-1
+    dns_target: str | None  # what the names' DNS records point at
+    hostnames: tuple[str, ...]  # attached now (last applied)
+    certificate_arn: str | None  # attached now
+    https_ready: bool  # ECS: the network has its HTTPS listener
+
+
+async def domain_target(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> DomainTarget | None:
+    """None when the environment does not run on AWS."""
+    for kind in ("service", "site"):
+        stack = await _env_stack(db, org_id, environment_id, kind)
+        if stack is None:
+            continue
+        conn = await providers.connection_for_infra(db, org_id, stack.connection_id)
+        applied = stack.spec if stack.status == "ready" else {}
+        if kind == "site":
+            dns, region, https = (stack.outputs or {}).get("domain_name"), "us-east-1", True
+        else:
+            network = await _network(db, org_id, stack.connection_id, stack.region)
+            out = (network.outputs or {}) if network is not None else {}
+            dns, region = out.get("load_balancer_dns_name"), stack.region
+            https = bool(out.get("https_listener_arn"))
+        return DomainTarget(
+            kind=kind, stack_id=stack.id, stack_status=stack.status, connection=conn,
+            certificate_region=region, dns_target=str(dns) if dns else None,
+            hostnames=tuple(applied.get("hostnames") or ()),
+            certificate_arn=applied.get("certificate_arn") or None, https_ready=https,
+        )  # fmt: skip
+    return None
+
+
+async def request_domain_plan(
+    db: AsyncSession, ctx: OrgContext, environment_id: uuid.UUID, *, hostnames: list[str],
+    certificate_arn: str | None, meta: RequestMeta, temporal: TemporalConnection,
+) -> tuple[str, PlanOut]:  # fmt: skip
+    """Plan attaching exactly ``hostnames`` with ``certificate_arn`` (or detaching all).
+
+    Returns ("network", plan) when the load balancer first needs its HTTPS listener; plan the
+    domains again after that one is applied. Otherwise ("service" | "site", plan).
+    """
+    target = await domain_target(db, ctx.org_id, environment_id)
+    if target is None:
+        raise ConflictError("Custom domains need the environment to run on AWS.")
+    if target.stack_status != "ready":
+        raise ConflictError("Finish this environment's AWS resources first.")
+    stack = await _get_stack(db, ctx, target.stack_id)
+    if target.kind == "service" and not target.https_ready:
+        if not hostnames:
+            raise ConflictError("Nothing to detach.")
+        network = await _network(db, ctx.org_id, stack.connection_id, stack.region)
+        if network is None or network.status != "ready":
+            raise ConflictError("The network is not ready.")
+        return "network", await _new_plan(
+            db, ctx, network, "apply", {**network.spec, "https": True}, meta=meta,
+            temporal=temporal,
+        )  # fmt: skip
+    spec: dict[str, object] = {**stack.spec, "hostnames": hostnames, "certificate_arn": ""}
+    if hostnames:
+        spec["certificate_arn"] = certificate_arn or ""
+    if target.kind == "service":
+        network = await _network(db, ctx.org_id, stack.connection_id, stack.region)
+        listener = (network.outputs or {}).get("https_listener_arn") if network else None
+        spec["https_listener_arn"] = str(listener or "")
+        spec["rule_priority"] = int(stack.listener_port or LISTENER_PORTS[0]) - 10000
+    return target.kind, await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
+
+
+async def plan_state(db: AsyncSession, org_id: uuid.UUID, plan_id: uuid.UUID) -> str | None:
+    """A plan's status (for workflows waiting on it), or None if it is gone."""
+    plan = (
+        await db.execute(
+            select(InfraPlan).where(InfraPlan.org_id == org_id, InfraPlan.id == plan_id)
+        )
+    ).scalar_one_or_none()
+    return plan.status if plan is not None else None
 
 
 async def request_replan(

@@ -61,6 +61,7 @@ class InfraConnection:
     databases_ready: bool
     sites_ready: bool = False
     app_secrets_ready: bool = False  # template 5a+: secret variables on ECS
+    domains_ready: bool = False  # template 5b+: ACM certificates for custom domains
 
 
 async def connection_for_infra(
@@ -98,6 +99,7 @@ async def connection_for_infra(
         databases_ready=templates.supports_databases(c.template_version),
         sites_ready=templates.supports_sites(c.template_version),
         app_secrets_ready=templates.supports_app_secrets(c.template_version),
+        domains_ready=templates.supports_domains(c.template_version),
     )  # fmt: skip
 
 

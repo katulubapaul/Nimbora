@@ -65,6 +65,9 @@ enforces what it can.
   `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`,
   `Permissions-Policy` minimal, `Cache-Control: no-store` on API responses.
 - Web sets a CSP appropriate for Next.js, `frame-ancestors 'none'`, and the same basic headers.
+- Apps on AWS with custom domains (Phase 5b): HTTPS with ACM certificates, policy
+  `ELBSecurityPolicy-TLS13-1-2-2021-06` on load balancers and `TLSv1.2_2021` on CloudFront,
+  HTTP redirected to HTTPS. Names attach only after ACM issued a certificate for them.
 
 ## 6. Secrets management (Phase 5a, implemented)
 

@@ -149,6 +149,8 @@ class Settings(BaseSettings):
     # Apps on ECS (Phase 4c, worker only).
     ecs_rollout_timeout_seconds: int = Field(default=1200, ge=60, le=3600)
     ecs_poll_seconds: float = Field(default=10.0, ge=0.1, le=60)
+    # Custom domains (Phase 5b): how often the worker asks ACM whether a certificate is issued.
+    certificate_poll_seconds: int = Field(default=60, ge=1, le=3600)
     image_copy_max_bytes: int = Field(default=10 * 1024**3, ge=1024**2)  # per image
 
     # Key-encryption key for secrets stored in Nimbora (Phase 5a): 32 random bytes, base64.

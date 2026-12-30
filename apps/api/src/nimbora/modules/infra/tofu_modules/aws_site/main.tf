@@ -70,8 +70,12 @@ resource "aws_cloudfront_distribution" "site" {
     }
   }
 
+  # Custom domains (Phase 5b): an ACM certificate in us-east-1 issued before this is planned.
+  aliases = var.hostnames
   viewer_certificate {
-    cloudfront_default_certificate = true
+    cloudfront_default_certificate = var.certificate_arn == ""
+    acm_certificate_arn            = var.certificate_arn == "" ? null : var.certificate_arn
+    ssl_support_method             = var.certificate_arn == "" ? null : "sni-only"
     minimum_protocol_version       = "TLSv1.2_2021"
   }
 

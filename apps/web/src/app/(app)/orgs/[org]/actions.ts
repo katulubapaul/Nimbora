@@ -21,6 +21,8 @@ import {
   projectSchema,
   sourceSchema,
   variableSchema,
+  domainsSchema,
+  domainPlanSchema,
 } from "@/lib/api/schemas";
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
@@ -38,6 +40,7 @@ import {
   specConfirm,
   tokenCreate,
   variableSet,
+  domainAdd,
 } from "@/lib/validation";
 
 // Bound arguments (org slug, IDs) come back from the browser and could be altered. That is fine:
@@ -630,4 +633,47 @@ export async function deleteVariable(
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success(`Deleted ${name}. It is removed on the next deployment.`);
+}
+
+// --- custom domains (Phase 5b) ------------------------------------------------------------------
+
+export async function addDomain(org: string, project: string, env: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const input = domainAdd.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.post(`${envPath(org, project, env)}/domains`, domainsSchema, input.data);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Added ${input.data.hostname}. Create the DNS records below; Nimbora checks for them automatically.`);
+}
+
+export async function removeDomain(
+  org: string,
+  project: string,
+  env: string,
+  hostname: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.request("DELETE", `${envPath(org, project, env)}/domains/${seg(hostname)}`, domainsSchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Removed ${hostname}. Plan the domains to detach it.`);
+}
+
+export async function retryCertificate(org: string, project: string, env: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${envPath(org, project, env)}/domains/certificate-retries`, domainsSchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Requested a new certificate.");
+}
+
+export async function planDomains(org: string, project: string, env: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${envPath(org, project, env)}/domains/plans`, domainPlanSchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/infra/plans/${result.data.plan.id}`);
 }

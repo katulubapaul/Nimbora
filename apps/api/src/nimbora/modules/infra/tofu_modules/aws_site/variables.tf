@@ -42,3 +42,22 @@ variable "price_class" {
     error_message = "Unsupported price class."
   }
 }
+
+# Custom domains (Phase 5b). Empty: only the cloudfront.net address.
+variable "hostnames" {
+  type    = list(string)
+  default = []
+  validation {
+    condition     = length(var.hostnames) <= 5 && alltrue([for h in var.hostnames : can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", h))])
+    error_message = "Up to 5 lowercase host names."
+  }
+}
+
+variable "certificate_arn" {
+  type    = string
+  default = ""
+  validation {
+    condition     = var.certificate_arn == "" || can(regex("^arn:aws[a-z-]*:acm:us-east-1:[0-9]{12}:certificate/[0-9a-f-]+$", var.certificate_arn))
+    error_message = "CloudFront needs an ACM certificate in us-east-1."
+  }
+}

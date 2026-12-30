@@ -129,3 +129,33 @@ resource "aws_ecs_service" "app" {
   }
   depends_on = [aws_lb_listener.app]
 }
+
+# --- Custom domains (Phase 5b): this environment's certificate and host rule on the shared
+# HTTPS listener. The certificate is issued by ACM before Nimbora plans this. ---
+
+locals {
+  domains = length(var.hostnames) > 0
+}
+
+resource "aws_lb_listener_certificate" "domains" {
+  count           = local.domains ? 1 : 0
+  listener_arn    = var.https_listener_arn
+  certificate_arn = var.certificate_arn
+}
+
+resource "aws_lb_listener_rule" "domains" {
+  count        = local.domains ? 1 : 0
+  listener_arn = var.https_listener_arn
+  priority     = var.rule_priority
+  condition {
+    host_header {
+      values = var.hostnames
+    }
+  }
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.app.arn
+  }
+  tags       = { nimbora-environment = var.label }
+  depends_on = [aws_lb_listener_certificate.domains]
+}

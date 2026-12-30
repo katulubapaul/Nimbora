@@ -496,3 +496,29 @@ export type Connection = z.infer<typeof connectionSchema>;
 export type Stack = z.infer<typeof stackSchema>;
 export type Plan = z.infer<typeof planSchema>;
 export type Page<T> = { items: T[]; next_cursor: string | null };
+
+// --- custom domains (Phase 5b) ---
+export const domainStatuses = ["live", "requesting", "validating", "ready", "failed", "removing"] as const;
+export const domainsSchema = z.object({
+  target: z.enum(["aws", "site", "local"]),
+  supported: z.boolean(),
+  reason: z.string().nullable(),
+  dns_target: z.string().nullable(),
+  domains: z.array(
+    z.object({ hostname: z.string(), status: z.enum(domainStatuses), https_url: z.string().nullable() }),
+  ),
+  records: z.array(
+    z.object({
+      purpose: z.enum(["validation", "traffic"]),
+      hostname: z.string(),
+      type: z.string(),
+      name: z.string(),
+      value: z.string(),
+    }),
+  ),
+  certificate: z.object({ status: z.string(), hostnames: z.array(z.string()), error: z.string().nullable() }).nullable(),
+  plan_needed: z.boolean(),
+  max_domains: z.number(),
+});
+export const domainPlanSchema = z.object({ kind: z.enum(["network", "service", "site"]), plan: planSchema });
+export type Domains = z.infer<typeof domainsSchema>;

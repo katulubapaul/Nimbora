@@ -27,3 +27,9 @@ variable "load_balancer" {
   default     = false
   description = "Internet-facing load balancer and ECS cluster for apps (Phase 4c)."
 }
+
+variable "https" {
+  type        = bool
+  default     = false
+  description = "HTTPS listener (443) and HTTP-to-HTTPS redirect (80) for custom domains (Phase 5b)."
+}

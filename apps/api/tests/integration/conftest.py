@@ -35,7 +35,7 @@ APP_ROLE = "nimbora_it_app"
 APP_PASSWORD = "nimbora_it_app"  # test-only role in a throwaway database
 
 TABLES = (
-    "environment_variables, org_data_keys, infra_plans, infra_stacks, cloud_connections, environment_runtime, deployments, releases, builds, app_detections, source_snapshots, project_sources, webhook_deliveries, github_installations, "
+    "domains, certificates, environment_variables, org_data_keys, infra_plans, infra_stacks, cloud_connections, environment_runtime, deployments, releases, builds, app_detections, source_snapshots, project_sources, webhook_deliveries, github_installations, "
     "audit_events, environments, projects, api_tokens, invitations, memberships, "
     "organizations, sessions, user_identities, users"
 )

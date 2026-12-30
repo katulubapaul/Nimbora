@@ -10,7 +10,7 @@ are updated. Status is updated in this file.
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
 | 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **Implemented** (`.kiro/specs/phase-4-aws`); Redis deferred |
-| 5 | Monitoring, logs, alerts, domains/HTTPS, security scanning, secrets, cost | Not started |
+| 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · then logs/metrics, alerts, scanning, cost | **In progress** (`.kiro/specs/phase-5-operate`) |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
 
@@ -95,8 +95,11 @@ Planned for the whole phase:
 - 5a (done): environment variables and write-only secrets, envelope-encrypted at rest,
   delivered to local containers and to ECS through Secrets Manager (ECS part tested against
   moto, not real AWS yet).
+- 5b (done): custom domains with HTTPS for environments on AWS (ECS behind the load balancer,
+  static sites on CloudFront), ACM certificates, DNS records shown to the user (tested against
+  moto, not real AWS yet). Local Docker environments get custom domains later.
 - Logs/metrics (OpenTelemetry, Prometheus, Loki, Grafana), alerts and notifications.
-- Domains, DNS, certificates.
+- Route 53 automation; custom domains for local Docker environments (Caddy, ACME).
 - Image/dependency/IaC scanning; secrets management with envelope encryption.
 - Cost data, budgets, recommendations.
 

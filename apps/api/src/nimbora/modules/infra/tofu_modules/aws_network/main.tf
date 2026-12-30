@@ -110,3 +110,89 @@ resource "aws_ecs_cluster" "apps" {
   count = var.load_balancer ? 1 : 0
   name  = "nimbora-${local.short}"
 }
+
+# --- HTTPS for custom domains (Phase 5b, optional) -------------------------------------------
+# One HTTPS listener per load balancer. Each environment adds its own ACM certificate and a
+# host rule (aws_service). The default certificate is a self-signed placeholder: it is only
+# served to clients asking for a name Nimbora does not host, together with a 404. Its private
+# key exists only in this stack's state (the customer's state bucket).
+
+locals {
+  https = var.load_balancer && var.https
+}
+
+resource "tls_private_key" "placeholder" {
+  count       = local.https ? 1 : 0
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P256"
+}
+
+resource "tls_self_signed_cert" "placeholder" {
+  count                 = local.https ? 1 : 0
+  private_key_pem       = tls_private_key.placeholder[0].private_key_pem
+  validity_period_hours = 87600
+  allowed_uses          = ["digital_signature", "server_auth"]
+  subject {
+    common_name  = "unknown-host.invalid"
+    organization = "Nimbora placeholder"
+  }
+}
+
+resource "aws_acm_certificate" "placeholder" {
+  count            = local.https ? 1 : 0
+  private_key      = tls_private_key.placeholder[0].private_key_pem
+  certificate_body = tls_self_signed_cert.placeholder[0].cert_pem
+  tags             = { Name = "nimbora-placeholder-${local.short}" }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_https" {
+  count             = local.https ? 1 : 0
+  security_group_id = aws_security_group.alb[0].id
+  description       = "HTTPS for custom domains"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_http" {
+  count             = local.https ? 1 : 0
+  security_group_id = aws_security_group.alb[0].id
+  description       = "HTTP, redirected to HTTPS"
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_lb_listener" "https" {
+  count             = local.https ? 1 : 0
+  load_balancer_arn = aws_lb.apps[0].arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = aws_acm_certificate.placeholder[0].arn
+  default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Unknown host."
+      status_code  = "404"
+    }
+  }
+}
+
+resource "aws_lb_listener" "http_redirect" {
+  count             = local.https ? 1 : 0
+  load_balancer_arn = aws_lb.apps[0].arn
+  port              = 80
+  protocol          = "HTTP"
+  default_action {
+    type = "redirect"
+    redirect {
+      protocol    = "HTTPS"
+      port        = "443"
+      status_code = "HTTP_301"
+    }
+  }
+}
