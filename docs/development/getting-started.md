@@ -85,6 +85,7 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `DATABASE_URL` | `postgresql+asyncpg://nimbora:nimbora@localhost:5432/nimbora` | Must use `postgresql+asyncpg://`. |
 | `DATABASE_POOL_SIZE` / `DATABASE_MAX_OVERFLOW` | `10` / `10` | |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | `30000` | Applied per connection. |
+| `DATABASE_CONNECT_TIMEOUT_SECONDS` | `10` | Opening a connection (the readiness probe keeps its own shorter timeout). |
 | `DATABASE_APP_ROLE` | unset | Migrations only: role to grant least privilege to. |
 | `REDIS_URL` | `redis://localhost:6379/0` | `redis://`, `rediss://`, or `unix://`. Auth endpoints return `503` if it is down. |
 | `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` / `TEMPORAL_TASK_QUEUE` | unset / `default` / `nimbora` | Unset: detection answers `503`. |

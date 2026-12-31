@@ -65,7 +65,7 @@ def create_engine(settings: Settings) -> AsyncEngine:
                 "application_name": "nimbora-api",
                 "statement_timeout": str(settings.database_statement_timeout_ms),
             },
-            "timeout": settings.readiness_timeout_seconds,
+            "timeout": settings.database_connect_timeout_seconds,
         },
     )
 

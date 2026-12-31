@@ -123,7 +123,11 @@ class E:
         r = await self.api.post(path, self.owner, json=body)
         assert r.status_code == 202, r.text
         plan = await self.settle(r.json()["id"])
-        assert plan["status"] == "awaiting_approval", plan
+        if plan["status"] != "awaiting_approval":
+            log = (
+                await self.api.get(f"/orgs/acme/infra/plans/{plan['id']}/log", self.owner)
+            ).json()
+            raise AssertionError(f"{plan}\n{plan.get('error')}\n{log['content'][-3000:]}")
         ok = await self.api.post(
             f"/orgs/acme/infra/plans/{plan['id']}/approve", self.owner,
             json={"confirm": plan["stack_name"]},

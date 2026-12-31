@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     database_pool_size: int = Field(default=10, ge=1, le=100)
     database_max_overflow: int = Field(default=10, ge=0, le=100)
     database_statement_timeout_ms: int = Field(default=30_000, ge=100)
+    # Opening a connection; separate from the (short) readiness probe timeout so a busy
+    # database or host does not turn ordinary requests into errors.
+    database_connect_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
 
     # Role the API connects as (non-superuser, no BYPASSRLS). When set while running migrations,
     # the migration grants this role the minimum privileges it needs.
