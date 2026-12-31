@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from nimbora.api import github_signin, onboarding, webhooks
+from nimbora.modules.alerts import router as alerts
 from nimbora.modules.builds import router as builds
 from nimbora.modules.deployments import router as deployments
 from nimbora.modules.detection import router as detection
@@ -35,6 +36,7 @@ router.include_router(infra.router)
 router.include_router(variables.router)
 router.include_router(domains.router)
 router.include_router(observe.router)
+router.include_router(alerts.router)
 router.include_router(webhooks.router)
 
 probes_router = system.probes_router

@@ -36,6 +36,8 @@ from tests.integration.test_ecs_deployments import (
     aws,
 )
 
+SMTP_PORT = free_port()  # alert tests run a local SMTP server here (tests.helpers.receivers)
+
 
 @pytest.fixture(scope="session")
 def moto_ca(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path]:
@@ -92,6 +94,8 @@ async def e(
         tofu_plugin_cache_dir=Path(PLUGIN_CACHE) if PLUGIN_CACHE else tmp_path_factory.getbasetemp() / "tofu-cache",
         infra_work_dir=tmp_path / "infra-work",
         ecs_poll_seconds=0.2, ecs_rollout_timeout_seconds=60, certificate_poll_seconds=1,
+        smtp_host="localhost", smtp_port=SMTP_PORT, smtp_from="alerts@nimbora.test",
+        smtp_username="nimbora", smtp_password="smtp-pass", smtp_ca_bundle=ca_bundle,
     )  # fmt: skip
     runtime = Runtime.create(settings)
     try:

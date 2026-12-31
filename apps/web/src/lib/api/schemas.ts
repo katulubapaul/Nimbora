@@ -55,6 +55,7 @@ export const permissions = [
   "deployment:approve",
   "variables:write",
   "logs:read",
+  "alerts:write",
   "cloud:read",
   "cloud:write",
   "infra:read",
@@ -559,3 +560,59 @@ export const metricsSchema = z.object({
 });
 export type Logs = z.infer<typeof logsSchema>;
 export type Metrics = z.infer<typeof metricsSchema>;
+
+// --- alerts (Phase 5d) ---
+export const alertMetrics = ["down", "cpu", "memory", "errors_5xx", "latency"] as const;
+export const channelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["email", "webhook"]),
+  enabled: z.boolean(),
+  recipients: z.array(z.object({ user_id: z.string(), email: z.string(), display_name: z.string() })),
+  webhook_host: z.string().nullable(),
+  last_sent_at: timestamp.nullable(),
+  last_error: z.string().nullable(),
+  created_at: timestamp,
+});
+export const channelsSchema = z.object({
+  channels: z.array(channelSchema),
+  email_enabled: z.boolean(),
+  webhooks_enabled: z.boolean(),
+});
+export const channelCreatedSchema = z.object({ channel: channelSchema, signing_secret: z.string().nullable() });
+export const ruleSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  metric: z.enum(alertMetrics),
+  threshold: z.number(),
+  duration_minutes: z.number(),
+  channel_ids: z.array(z.string()),
+  enabled: z.boolean(),
+  state: z.enum(["ok", "firing"]),
+  description: z.string(),
+  unit: z.string(),
+  last_value: z.number().nullable(),
+  last_checked_at: timestamp.nullable(),
+  last_error: z.string().nullable(),
+});
+export const alertsSchema = z.object({
+  target: z.enum(["local", "service", "site"]),
+  metrics: z.array(z.enum(alertMetrics)),
+  rules: z.array(ruleSchema),
+  events: z.array(
+    z.object({
+      id: z.string(),
+      rule_id: z.string().nullable(),
+      rule_name: z.string(),
+      state: z.enum(["firing", "resolved"]),
+      value: z.number().nullable(),
+      message: z.string(),
+      deliveries: z.array(z.object({ channel_id: z.string(), ok: z.boolean(), error: z.string().nullable(), at: timestamp })),
+      created_at: timestamp,
+    }),
+  ),
+  checks_enabled: z.boolean(),
+});
+export const testResultSchema = z.object({ ok: z.boolean(), error: z.string().nullable() });
+export type Channel = z.infer<typeof channelSchema>;
+export type Alerts = z.infer<typeof alertsSchema>;

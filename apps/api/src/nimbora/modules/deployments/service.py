@@ -133,6 +133,11 @@ async def live_container(
     return rt.container
 
 
+async def has_live_release(db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID) -> bool:
+    rt = await db.get(EnvironmentRuntime, environment_id)
+    return rt is not None and rt.org_id == org_id and rt.live_release_id is not None
+
+
 async def list_releases(
     db: AsyncSession,
     ctx: OrgContext,

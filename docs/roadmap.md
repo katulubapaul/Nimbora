@@ -10,7 +10,7 @@ are updated. Status is updated in this file.
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
 | 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **Implemented** (`.kiro/specs/phase-4-aws`); Redis deferred |
-| 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · 5c: logs and metrics · then alerts, scanning, cost | **In progress** (`.kiro/specs/phase-5-operate`) |
+| 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · 5c: logs and metrics · 5d: alerts · then scanning, cost | **In progress** (`.kiro/specs/phase-5-operate`) |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
 
@@ -100,8 +100,10 @@ Planned for the whole phase:
   moto, not real AWS yet). Local Docker environments get custom domains later.
 - 5c (done): app logs and metrics on each environment's page: Docker locally, CloudWatch on
   AWS (AWS part tested against moto, not real AWS yet). Read on demand, nothing stored.
-- Alerts and notifications; metric history for local deployments; OpenTelemetry, Prometheus,
-  Loki, Grafana for larger installs.
+- 5d (done): alert rules (down, CPU, memory, 5xx, response time) checked every minute, with
+  email (members only) and signed webhooks (Slack-compatible) (AWS part tested against moto).
+- Metric history for local deployments; OpenTelemetry, Prometheus, Loki, Grafana for larger
+  installs; more channels (PagerDuty, Teams).
 - Route 53 automation; custom domains for local Docker environments (Caddy, ACME).
 - Image/dependency/IaC scanning; secrets management with envelope encryption.
 - Cost data, budgets, recommendations.

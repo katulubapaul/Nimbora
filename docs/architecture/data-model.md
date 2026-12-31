@@ -186,7 +186,16 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   `pending_validation`, `issued`, `failed`, `retiring`, `deleted`), `arn`, `validation` (jsonb:
   the CNAMEs ACM asks for), `error`, `issued_at`, timestamps. Which certificate is attached comes
   from the service or site stack's last applied settings.
-- `alert_rules`, `notification_channels`, `scan_results`,
+- `notification_channels` (implemented, migration `0013`, RLS): `name` (unique per org), `kind`
+  (`email`/`webhook`), `recipients` (member user IDs), `webhook_host`, `webhook_ciphertext`,
+  `secret_ciphertext` (5a envelope encryption), `enabled`, `last_sent_at`, `last_error`.
+- `alert_rules` (implemented, migration `0013`, RLS): `environment_id`, `name`, `metric`
+  (`down`/`cpu`/`memory`/`errors_5xx`/`latency`), `threshold`, `duration_minutes` (1–60),
+  `channel_ids`, `enabled`, `state` (`ok`/`firing`), `breach_since`, `last_value`,
+  `last_checked_at`, `last_error`.
+- `alert_events` (implemented, migration `0013`, RLS, kept 90 days): `rule_id` (SET NULL),
+  `rule_name`, `state` (`firing`/`resolved`), `value`, `message`, `deliveries` (per channel).
+- `scan_results`,
   `findings`, `budgets`, `cost_snapshots`.
 
 ## Phase 6 tables

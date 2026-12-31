@@ -152,6 +152,20 @@ class Settings(BaseSettings):
     # Apps on ECS (Phase 4c, worker only).
     ecs_rollout_timeout_seconds: int = Field(default=1200, ge=60, le=3600)
     ecs_poll_seconds: float = Field(default=10.0, ge=0.1, le=60)
+    # Alerts (Phase 5d). The worker checks every enabled rule this often (0 turns checks off).
+    alert_check_interval_minutes: int = Field(default=1, ge=0, le=60)
+    # Email notifications go through the operator's SMTP server. Unset host: email is off.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: str | None = None
+    smtp_ca_bundle: Path | None = None  # extra CA for the SMTP server (tests, private CAs)
+    smtp_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    # Webhooks may only reach public HTTPS addresses unless this is on (self-hosted receivers).
+    webhook_allow_private_networks: bool = False
+    webhook_ca_bundle: Path | None = None  # extra CA for webhook receivers (private CAs, tests)
     # Logs and metrics (Phase 5c): how much one log read may return, and reads per user.
     logs_max_bytes: int = Field(default=256 * 1024, ge=16 * 1024, le=1024 * 1024)
     observability_reads_per_minute: int = Field(default=30, ge=1, le=600)
@@ -209,6 +223,12 @@ class Settings(BaseSettings):
         "aws_endpoint_url",
         "aws_ca_bundle",
         "secrets_key",
+        "smtp_host",
+        "smtp_username",
+        "smtp_password",
+        "smtp_from",
+        "smtp_ca_bundle",
+        "webhook_ca_bundle",
         mode="before",
     )
     @classmethod
@@ -288,6 +308,8 @@ class Settings(BaseSettings):
             problems.append("NIMBORA_AWS_ENDPOINT_URL must use https://")
         if self.public_web_url and not self.public_web_url.startswith("https://"):
             problems.append("NIMBORA_PUBLIC_WEB_URL must use https://")
+        if self.smtp_host and self.smtp_security == "none":
+            problems.append("NIMBORA_SMTP_SECURITY must be starttls or tls")
         if problems:
             raise ValueError("Insecure production configuration: " + "; ".join(problems))
         return self
@@ -295,6 +317,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_host and self.smtp_from)
 
     @property
     def github_enabled(self) -> bool:

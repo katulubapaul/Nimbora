@@ -23,6 +23,10 @@ import {
   variableSchema,
   domainsSchema,
   domainPlanSchema,
+  channelCreatedSchema,
+  channelSchema,
+  ruleSchema,
+  testResultSchema,
 } from "@/lib/api/schemas";
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
@@ -41,6 +45,9 @@ import {
   tokenCreate,
   variableSet,
   domainAdd,
+  emailChannelCreate,
+  ruleCreate,
+  webhookChannelCreate,
 } from "@/lib/validation";
 
 // Bound arguments (org slug, IDs) come back from the browser and could be altered. That is fine:
@@ -676,4 +683,98 @@ export async function planDomains(org: string, project: string, env: string, _p:
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   redirect(`/orgs/${org}/infra/plans/${result.data.plan.id}`);
+}
+
+// --- alerts (Phase 5d) ----------------------------------------------------------------------------
+
+const channelsPath = (org: string) => `${orgPath(org)}/notification-channels`;
+const alertsPath = (org: string, project: string, env: string) => `${envPath(org, project, env)}/alerts`;
+const ids = (fd: FormData, name: string) => fd.getAll(name).filter((v): v is string => typeof v === "string");
+
+export async function createEmailChannel(org: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const input = emailChannelCreate.safeParse({ name: fd.get("name"), recipients: ids(fd, "recipients") });
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.post(channelsPath(org), channelCreatedSchema, { kind: "email", ...input.data });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Added ${input.data.name}.`);
+}
+
+export async function createWebhookChannel(org: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const input = webhookChannelCreate.safeParse({ name: fd.get("name"), url: fd.get("secret_url") });
+  if (!input.success) {
+    const state = fromZodError(input.error);
+    if (state.fieldErrors?.url) state.fieldErrors = { ...state.fieldErrors, secret_url: state.fieldErrors.url };
+    return state;
+  }
+  const api = await sessionApi();
+  const result = await api.post(channelsPath(org), channelCreatedSchema, { kind: "webhook", ...input.data });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Added ${input.data.name}. Receivers can verify X-Nimbora-Signature with this secret:`, {
+    label: "Signing secret",
+    value: result.data.signing_secret ?? "",
+    kind: "token",
+  });
+}
+
+export async function setChannelEnabled(org: string, channel: string, enabled: boolean, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.patch(`${channelsPath(org)}/${seg(channel)}`, channelSchema, { enabled });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(enabled ? "Enabled." : "Paused.");
+}
+
+export async function deleteChannel(org: string, channel: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.delete(`${channelsPath(org)}/${seg(channel)}`);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Deleted.");
+}
+
+export async function testChannel(org: string, channel: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.request("POST", `${channelsPath(org)}/${seg(channel)}/tests`, testResultSchema, { timeoutMs: 45_000 });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return result.data.ok
+    ? success("Sent a test notification.")
+    : { status: "error", message: `The test failed: ${result.data.error ?? "unknown error"}` };
+}
+
+export async function createRule(org: string, project: string, env: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const input = ruleCreate.safeParse({ ...formFields(fd), threshold: fd.get("threshold") || "0", channel_ids: ids(fd, "channel_ids") });
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.post(alertsPath(org, project, env), ruleSchema, input.data);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Added “${result.data.description}”.`);
+}
+
+export async function setRuleEnabled(
+  org: string,
+  project: string,
+  env: string,
+  rule: string,
+  enabled: boolean,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.patch(`${alertsPath(org, project, env)}/${seg(rule)}`, ruleSchema, { enabled });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(enabled ? "Enabled." : "Paused.");
+}
+
+export async function deleteRule(org: string, project: string, env: string, rule: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.delete(`${alertsPath(org, project, env)}/${seg(rule)}`);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Deleted.");
 }

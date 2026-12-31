@@ -177,3 +177,26 @@ export const domainAdd = z.object({
       "Use letters, digits, and hyphens, with at least one dot (for example app.example.com).",
     ),
 });
+
+// Alert rules and channels (Phase 5d). The API checks again (members, reachable metrics).
+const label = z.string().trim().min(1, "Enter a name.").max(100);
+export const ruleCreate = z.object({
+  name: label,
+  metric: z.enum(["down", "cpu", "memory", "errors_5xx", "latency"]),
+  threshold: z.coerce.number().min(0, "Use 0 or more.").max(1e9),
+  duration_minutes: z.coerce.number().int().min(1, "At least 1 minute.").max(60, "At most 60 minutes."),
+  channel_ids: z.array(z.string().regex(/^[0-9a-f-]{36}$/)).max(10),
+});
+export const emailChannelCreate = z.object({
+  name: label,
+  recipients: z.array(z.string().regex(/^[0-9a-f-]{36}$/)).min(1, "Choose at least one member.").max(20),
+});
+export const webhookChannelCreate = z.object({
+  name: label,
+  url: z
+    .string()
+    .trim()
+    .max(2000)
+    // https only, unless the operator allows private receivers: the API decides.
+    .refine((u) => /^https?:\/\/[^\s/]+/.test(u), "Use an https:// URL."),
+});

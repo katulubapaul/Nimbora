@@ -28,6 +28,12 @@ from temporalio.worker import Worker
 from nimbora.core.config import Settings, get_settings
 from nimbora.core.logging import configure_logging, get_logger
 from nimbora.core.runtime import Runtime
+from nimbora.modules.alerts.activities import AlertActivities
+from nimbora.modules.alerts.workflows import (
+    CheckAllAlertsWorkflow,
+    DeliverAlertWorkflow,
+    TestChannelWorkflow,
+)
 from nimbora.modules.builds.activities import BuildActivities
 from nimbora.modules.builds.workflows import BuildImageWorkflow
 from nimbora.modules.deployments.activities import DeploymentActivities
@@ -66,8 +72,36 @@ WORKFLOWS = [
     RetireCertificateWorkflow,
     AttachDomainsWorkflow,
     ReadObservationsWorkflow,
+    CheckAllAlertsWorkflow,
+    DeliverAlertWorkflow,
+    TestChannelWorkflow,
 ]
 DRIFT_SCHEDULE_ID = "nimbora-drift-checks"
+ALERT_SCHEDULE_ID = "nimbora-alert-checks"
+
+
+async def ensure_alert_schedule(client: Client, settings: Settings) -> None:
+    """Create or update the schedule that evaluates alert rules (0 minutes removes it)."""
+    handle = client.get_schedule_handle(ALERT_SCHEDULE_ID)
+    if settings.alert_check_interval_minutes <= 0:
+        with contextlib.suppress(RPCError):
+            await handle.delete()
+        return
+    schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            "CheckAllAlerts", id="alerts-all", task_queue=settings.temporal_task_queue
+        ),
+        spec=ScheduleSpec(
+            intervals=[
+                ScheduleIntervalSpec(every=timedelta(minutes=settings.alert_check_interval_minutes))
+            ]
+        ),
+        policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+    )
+    try:
+        await client.create_schedule(ALERT_SCHEDULE_ID, schedule)
+    except ScheduleAlreadyRunningError:
+        await handle.update(lambda _: ScheduleUpdate(schedule=schedule))
 
 
 async def ensure_drift_schedule(client: Client, settings: Settings) -> None:
@@ -103,6 +137,7 @@ def build_worker(client: Client, runtime: Runtime) -> Worker:
         *InfraActivities(runtime).all(),
         *DomainActivities(runtime).all(),
         *ObserveActivities(runtime).all(),
+        *AlertActivities(runtime).all(),
     ]
     return Worker(
         client,
@@ -123,6 +158,7 @@ async def main() -> None:
     client = await Client.connect(settings.temporal_address, namespace=settings.temporal_namespace)
     worker = build_worker(client, runtime)
     await ensure_drift_schedule(client, settings)
+    await ensure_alert_schedule(client, settings)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

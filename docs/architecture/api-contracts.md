@@ -277,5 +277,20 @@ reserved. Changes apply on the next deployment. The deploy agent's `POST /v1/dep
 Both answer `429` after 30 reads per user per minute and `503` when the workflow service is
 down. The deploy agent gained `POST /v1/environments/{id}/logs` and `/stats` (own containers only).
 
+## Phase 5d (implemented): alerts and notifications
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/notification-channels` | `org:read` | `{channels: [{id, name, kind, enabled, recipients, webhook_host, last_sent_at, last_error}], email_enabled, webhooks_enabled}`. URLs and secrets are never returned |
+| POST | `/orgs/{org}/notification-channels` | `alerts:write` | `{kind: "email", name, recipients: [user_id]}` (members only) or `{kind: "webhook", name, url}` (https) → `201 {channel, signing_secret}` (webhooks: shown once). `503` without SMTP or `NIMBORA_SECRETS_KEY` |
+| PATCH / DELETE | `/orgs/{org}/notification-channels/{id}` | `alerts:write` | `{name?, enabled?, recipients?, url?}`; deleting removes it from rules |
+| POST | `/orgs/{org}/notification-channels/{id}/tests` | `alerts:write` | sends a sample; `{ok, error}` |
+| GET | `/orgs/{org}/projects/{p}/environments/{e}/alerts` | `environment:read` | `{target, metrics, rules: [{…, state, description, last_value, last_checked_at, last_error}], events (last 50), checks_enabled}` |
+| POST / PATCH / DELETE | `…/alerts[/{rule_id}]` | `alerts:write` | `{name, metric, threshold, duration_minutes (1–60), channel_ids, enabled}`. `409` when the target cannot measure the metric or over 20 rules |
+
+Webhook body: `{"text": "...", "event": {id, state, rule, metric, threshold, value, organization,
+project, environment, url, at}}`, headers `X-Nimbora-Timestamp` and `X-Nimbora-Signature:
+sha256=HMAC(secret, timestamp + "." + body)`.
+
 ### Phase 5–7
-Alerts, scans, budgets, AI conversations, webhooks. Specified in each phase's spec.
+Scans, budgets, AI conversations, outgoing event webhooks. Specified in each phase's spec.
