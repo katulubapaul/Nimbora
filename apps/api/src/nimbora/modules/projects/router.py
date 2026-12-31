@@ -104,6 +104,7 @@ async def create_environment(
         name=body.name,
         kind=body.kind,
         protected=body.protected,
+        block_critical=body.block_critical,
         meta=meta,
     )
     await db.commit()

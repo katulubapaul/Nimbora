@@ -31,6 +31,7 @@ from nimbora.modules.infra import service as infra
 from nimbora.modules.orgs.permissions import Permission
 from nimbora.modules.orgs.schemas import OrgContext
 from nimbora.modules.projects import service as projects
+from nimbora.modules.scans import service as scans
 
 _log = get_logger("nimbora.deployments")
 ACTIVE = ("pending_approval", "queued", "running")
@@ -194,6 +195,27 @@ async def _start(db: AsyncSession, d: Deployment, temporal: TemporalConnection) 
         ) from exc
 
 
+class VulnerableReleaseError(ConflictError):
+    code = "vulnerable-release"
+
+
+async def _check_scan(
+    db: AsyncSession, ctx: OrgContext, *, block: bool, build_id: uuid.UUID | None,
+    digest: str, settings: Settings,
+) -> None:  # fmt: skip
+    """Environments that block critical vulnerabilities only take cleanly scanned releases."""
+    if not block:
+        return
+    scan = (
+        await scans.latest(db, ctx.org_id, build_id=build_id)
+        if build_id
+        else await scans.latest(db, ctx.org_id, image_digest=digest)
+    )
+    problem = scans.gate_problem(scan, settings)
+    if problem:
+        raise VulnerableReleaseError(problem)
+
+
 async def request_deployment(
     db: AsyncSession,
     ctx: OrgContext,
@@ -233,6 +255,10 @@ async def request_deployment(
         build = await builds.get_succeeded_build(db, ctx.org_id, project.id, build_id)
         if build is None:
             raise NotFoundError("No succeeded build with that ID in this project.")
+        await _check_scan(
+            db, ctx, block=env.block_critical, build_id=build.id,
+            digest=build.image_digest or "", settings=settings,
+        )  # fmt: skip
         version = (
             int(
                 (
@@ -273,6 +299,10 @@ async def request_deployment(
         if found is None:
             raise NotFoundError("No release with that ID in this environment.")
         release = found
+        await _check_scan(
+            db, ctx, block=env.block_critical, build_id=release.build_id,
+            digest=release.image_digest, settings=settings,
+        )  # fmt: skip
         kind = "rollback"
 
     deployment_id = uuid7()
@@ -351,6 +381,7 @@ async def decide(
     approve: bool,
     temporal: TemporalConnection,
     meta: RequestMeta,
+    settings: Settings | None = None,
 ) -> DeploymentOut:
     d = await _get(db, ctx, project_slug, env_name, deployment_id)
     if d.status != "pending_approval":
@@ -359,6 +390,14 @@ async def decide(
         raise ForbiddenError("Approvals require a signed-in admin or owner.")
     if d.requested_by_user_id == ctx.principal.user_id:
         raise ForbiddenError("You cannot approve or reject your own deployment. Ask another admin.")
+    if approve and settings is not None:  # a rescan may have found something since the request
+        _, env = await _env(db, ctx, project_slug, env_name)
+        release = await db.get(Release, d.release_id)
+        if release is not None:
+            await _check_scan(
+                db, ctx, block=env.block_critical, build_id=release.build_id,
+                digest=release.image_digest, settings=settings,
+            )  # fmt: skip
     d.status = "queued" if approve else "rejected"
     d.decided_by_user_id = ctx.principal.user_id
     d.decided_at = utcnow()

@@ -145,6 +145,11 @@ to the artifact store, the API returns and deletes it. Reading them needs `logs:
 
 ## 10. Supply chain
 
+- Built images (Phase 5e): scanned with Trivy after every build and daily while live; results
+  per build; environments may refuse releases with critical findings.
+- Nimbora's OpenTofu modules: `trivy config` in CI, high and critical findings fail the build
+  unless accepted with a written reason in `.trivyignore.yaml`.
+
 - Lockfiles committed (`uv.lock`, `pnpm-lock.yaml`). CI runs `pip-audit` and `pnpm audit`.
 - Container images: pinned base images, multi-stage builds, run as non-root, no build tools in
   the final image.

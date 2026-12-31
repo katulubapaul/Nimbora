@@ -211,16 +211,19 @@ async def create_environment(
     kind: str,
     protected: bool,
     meta: RequestMeta,
+    block_critical: bool = False,
 ) -> EnvironmentOut:
     project = await get_project(db, ctx, project_slug)
     env = Environment(
-        org_id=ctx.org_id, project_id=project.id, name=name, kind=kind, protected=protected
-    )
+        org_id=ctx.org_id, project_id=project.id, name=name, kind=kind, protected=protected,
+        block_critical=block_critical,
+    )  # fmt: skip
     db.add(env)
     await _flush_or_conflict(db, "An environment with this name already exists in the project.")
     _record(
         db, ctx, meta, "environment.create", "environment", env.id,
-        {"project": project.slug, "name": name, "kind": kind, "protected": protected},
+        {"project": project.slug, "name": name, "kind": kind, "protected": protected,
+         "block_critical": block_critical},
     )  # fmt: skip
     return EnvironmentOut.model_validate(env)
 

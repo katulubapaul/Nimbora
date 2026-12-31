@@ -14,6 +14,7 @@ from nimbora.modules.observe import router as observe
 from nimbora.modules.orgs import router as orgs
 from nimbora.modules.projects import router as projects
 from nimbora.modules.providers import router as providers
+from nimbora.modules.scans import router as scans
 from nimbora.modules.sources import router as sources
 from nimbora.modules.system import router as system
 from nimbora.modules.variables import router as variables
@@ -37,6 +38,7 @@ router.include_router(variables.router)
 router.include_router(domains.router)
 router.include_router(observe.router)
 router.include_router(alerts.router)
+router.include_router(scans.router)
 router.include_router(webhooks.router)
 
 probes_router = system.probes_router

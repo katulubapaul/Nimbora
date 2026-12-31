@@ -43,6 +43,8 @@ jobs:
       NIMBORA_TEST_TOFU: /tmp/tofu/tofu
       NIMBORA_TEST_TOFU_MIRROR: /tmp/tofu-mirror
       NIMBORA_TEST_REGISTRY: /tmp/registry/registry
+      NIMBORA_TEST_TRIVY: /tmp/trivy/trivy
+      NIMBORA_TEST_TRIVY_CACHE: /tmp/trivy-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,15 +75,32 @@ jobs:
           curl -fsSLO https://github.com/distribution/distribution/releases/download/v$V/registry_${V}_linux_amd64.tar.gz
           echo "7f3a513972b879e16d3dda6f95699b71504c953f27516894c76c025472c1808b  registry_${V}_linux_amd64.tar.gz" | sha256sum -c -
           tar -xzf registry_${V}_linux_amd64.tar.gz registry
+      - name: Install Trivy and its vulnerability database (image scan tests run real Trivy)
+        run: |
+          V=0.77.0
+          mkdir -p /tmp/trivy && cd /tmp/trivy
+          curl -fsSLO https://github.com/aquasecurity/trivy/releases/download/v$V/trivy_${V}_Linux-64bit.tar.gz
+          curl -fsSLO https://github.com/aquasecurity/trivy/releases/download/v$V/trivy_${V}_checksums.txt
+          grep " trivy_${V}_Linux-64bit.tar.gz$" trivy_${V}_checksums.txt | sha256sum -c -
+          tar -xzf trivy_${V}_Linux-64bit.tar.gz trivy
+          ./trivy image --download-db-only --cache-dir /tmp/trivy-cache --quiet
+      - name: Scan Nimbora's OpenTofu modules (accepted findings in .trivyignore.yaml)
+        working-directory: .
+        run: >-
+          /tmp/trivy/trivy config --cache-dir /tmp/trivy-cache --quiet --exit-code 1
+          --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml
+          apps/api/src/nimbora/modules/infra/tofu_modules
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run lint-imports
       - name: Tests (unit + integration against real Postgres and Valkey)
-        run: uv run pytest --cov --cov-report=term-missing --cov-fail-under=85
+        run: set -o pipefail; uv run pytest -rs --cov --cov-report=term-missing --cov-fail-under=85 | tee /tmp/tests.txt
+      # Read the same run's skip report instead of running the integration tests a second time.
+      # Only the BuildKit tests may skip here (they run in the "Real builds" job).
       - name: Ensure integration tests were not skipped
-        run: set -o pipefail; uv run pytest -m integration -q -rs | tee /tmp/integration.txt && ! grep -q SKIPPED /tmp/integration.txt
+        run: "! grep '^SKIPPED' /tmp/tests.txt | grep -v 'tests/buildkit/'"
       - name: Dependency audit
         run: |
           uv export --frozen --no-dev --format requirements-txt --no-emit-project -o /tmp/requirements.txt

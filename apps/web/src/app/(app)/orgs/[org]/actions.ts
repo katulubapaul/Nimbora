@@ -27,6 +27,7 @@ import {
   channelSchema,
   ruleSchema,
   testResultSchema,
+  scanSummarySchema,
 } from "@/lib/api/schemas";
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
@@ -777,4 +778,31 @@ export async function deleteRule(org: string, project: string, env: string, rule
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success("Deleted.");
+}
+
+// --- image scans (Phase 5e) -----------------------------------------------------------------------
+
+export async function rescanBuild(org: string, project: string, build: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${orgPath(org)}/projects/${seg(project)}/builds/${seg(build)}/scans`, scanSummarySchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Scanning. This page updates automatically.");
+}
+
+export async function setBlockCritical(
+  org: string,
+  project: string,
+  env: string,
+  block: boolean,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.patch(`${orgPath(org)}/projects/${seg(project)}/environments/${seg(env)}`, environmentSchema, {
+    block_critical: block,
+  });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(block ? "Releases with critical vulnerabilities are now refused." : "No longer blocking.");
 }

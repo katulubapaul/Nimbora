@@ -292,5 +292,17 @@ Webhook body: `{"text": "...", "event": {id, state, rule, metric, threshold, val
 project, environment, url, at}}`, headers `X-Nimbora-Timestamp` and `X-Nimbora-Signature:
 sha256=HMAC(secret, timestamp + "." + body)`.
 
+## Phase 5e (implemented): image scans
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/projects/{p}/scans` | `project:read` | `{enabled, scans: [{id, build_id, image_digest, trigger, status, critical, high, medium, low, unknown, error, created_at, finished_at}]}`: latest per build |
+| GET | `/orgs/{org}/projects/{p}/builds/{id}/scan` | `project:read` | the latest scan with `findings` (at most 500, most severe first), `findings_total`, `scanner_version`, `db_updated_at`; `404` if never scanned |
+| POST | `/orgs/{org}/projects/{p}/builds/{id}/scans` | `deployment:write` | `202`; `409` while one runs; `503` when scanning is off |
+
+Environments gained `block_critical` (create and `PATCH`, `environment:write`). Deployments and
+rollbacks to such an environment answer `409` (`urn:nimbora:problem:vulnerable-release`) unless
+the release's latest scan succeeded without critical findings.
+
 ### Phase 5–7
-Scans, budgets, AI conversations, outgoing event webhooks. Specified in each phase's spec.
+Budgets, AI conversations, outgoing event webhooks. Specified in each phase's spec.

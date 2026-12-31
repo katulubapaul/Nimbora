@@ -44,6 +44,7 @@ class EnvironmentCreateIn(BaseModel):
     name: Slug
     kind: EnvironmentKind
     protected: bool = False
+    block_critical: bool = False
 
 
 class EnvironmentUpdateIn(BaseModel):
@@ -51,6 +52,7 @@ class EnvironmentUpdateIn(BaseModel):
 
     kind: EnvironmentKind | None = None
     protected: bool | None = None
+    block_critical: bool | None = None
 
 
 class EnvironmentOut(BaseModel):
@@ -61,5 +63,6 @@ class EnvironmentOut(BaseModel):
     name: str
     kind: EnvironmentKind
     protected: bool
+    block_critical: bool
     created_at: datetime
     updated_at: datetime

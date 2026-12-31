@@ -20,6 +20,7 @@ import {
   createEnvironment,
   deleteEnvironment,
   deleteProject,
+  setBlockCritical,
   setEnvironmentProtection,
 } from "../../actions";
 
@@ -86,6 +87,7 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
                     <span className="font-medium">{env.name}</span>
                     <Badge variant="outline">{kindLabels[env.kind]}</Badge>
                     {env.protected && <Badge variant="secondary">Protected</Badge>}
+                    {env.block_critical && <Badge variant="secondary">Blocks critical vulnerabilities</Badge>}
                     {advanced && <span className="font-mono text-xs text-muted-foreground">{env.id}</span>}
                   </div>
                   <div className="flex gap-2">
@@ -97,6 +99,14 @@ export default async function ProjectPage({ params }: PageProps<"/orgs/[org]/pro
                         null, org.slug, project.slug, env.name, !env.protected,
                       )}
                       submitLabel={env.protected ? "Unprotect" : "Protect"}
+                    />
+                  )}
+                  {canWriteEnv && (
+                    <ActionForm
+                      inline
+                      variant="outline"
+                      action={setBlockCritical.bind(null, org.slug, project.slug, env.name, !env.block_critical)}
+                      submitLabel={env.block_critical ? "Allow critical vulnerabilities" : "Block critical vulnerabilities"}
                     />
                   )}
                   {canDelete && (

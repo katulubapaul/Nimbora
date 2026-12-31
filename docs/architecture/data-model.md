@@ -195,8 +195,11 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   `last_checked_at`, `last_error`.
 - `alert_events` (implemented, migration `0013`, RLS, kept 90 days): `rule_id` (SET NULL),
   `rule_name`, `state` (`firing`/`resolved`), `value`, `message`, `deliveries` (per channel).
-- `scan_results`,
-  `findings`, `budgets`, `cost_snapshots`.
+- `image_scans` (implemented, migration `0014`, RLS): `build_id` (CASCADE), `image_digest`,
+  `trigger` (`build`/`manual`/`schedule`), `status`, counts per severity, `findings` (jsonb, at
+  most 500), `findings_total`, `scanner_version`, `db_updated_at`, `error`, timestamps.
+  `environments.block_critical` (migration `0014`).
+- `budgets`, `cost_snapshots` (planned).
 
 ## Phase 6 tables
 

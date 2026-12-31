@@ -1,0 +1,19 @@
+# Findings in Nimbora's own OpenTofu modules that are accepted on purpose. CI fails on any other
+# high or critical misconfiguration (see .github/workflows/ci.yml). Each entry says why.
+misconfigurations:
+  - id: AWS-0104
+    paths: ["aws_service/main.tf"]
+    statement: >-
+      App tasks need outbound internet (there is no NAT gateway; they pull images, write logs,
+      and make the app's own calls). Inbound traffic is only from the load balancer. Per-app
+      egress controls are planned for Phase 7.
+  - id: AWS-0011
+    paths: ["aws_site/main.tf"]
+    statement: >-
+      Static sites serve public files with no server behind them. AWS WAF is billed per
+      distribution and per request; offering it as an option is future work.
+  - id: AWS-0132
+    paths: ["aws_site/main.tf"]
+    statement: >-
+      Static site buckets hold public website files and are encrypted with S3-managed keys
+      (SSE-S3); a customer-managed KMS key would add cost without protecting public content.

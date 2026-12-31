@@ -18,7 +18,7 @@ projects, environments, API tokens, an audit log, GitHub App connection, archive
 automatic detection of how an app should be built and run, container image builds with rootless
 BuildKit, and deployments of those images to the local Docker host with rollbacks and approvals.
 Phase 4 adds AWS (tested against emulators only), Phase 5a environment variables and
-secrets, Phase 5b custom domains with HTTPS on AWS, Phase 5c logs and metrics, and Phase 5d alerts. Locally deployed apps are served over plain HTTP at `*.apps.localhost:8080`.**
+secrets, Phase 5b custom domains with HTTPS on AWS, Phase 5c logs and metrics, Phase 5d alerts, and Phase 5e image scanning. Locally deployed apps are served over plain HTTP at `*.apps.localhost:8080`.**
 See the [roadmap](docs/roadmap.md).
 
 | Works today | Not built yet |
@@ -32,8 +32,9 @@ See the [roadmap](docs/roadmap.md).
 | Custom domains with HTTPS on AWS (ACM certificates; you add the DNS records Nimbora shows) | Route 53 automation |
 | App logs and metrics per environment (Docker locally, CloudWatch on AWS) | Metric history for local apps |
 | Alerts on down, CPU, memory, 5xx, response time; email to members and signed webhooks | PagerDuty, Teams |
+| Vulnerability scans of every built image (Trivy), optional blocking of critical findings | SBOMs, image signing (Phase 7) |
 | AWS: account connections, approved OpenTofu plans for networks, apps on ECS Fargate, PostgreSQL on RDS, static sites on S3 + CloudFront, drift reports (tested against AWS emulators, not real AWS yet) | |
-| Append-only audit log, Postgres row-level security, auth rate limits | Scanning, cost (Phase 5) |
+| Append-only audit log, Postgres row-level security, auth rate limits | Cost and budgets (Phase 5) |
 | Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |
 
 ## Quick start

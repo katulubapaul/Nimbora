@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError, ApplicationError, CancelledError
-from temporalio.workflow import ActivityCancellationType
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    CancelledError,
+    WorkflowAlreadyStartedError,
+)
+from temporalio.workflow import ActivityCancellationType, ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
     from nimbora.modules.builds.workflow_types import (
@@ -16,9 +22,11 @@ with workflow.unsafe.imports_passed_through():
         ACTIVITY_FAIL,
         ACTIVITY_PREPARE,
         ACTIVITY_RUN,
+        SCAN_WORKFLOW,
         USER_FACING_ERROR,
         BuildFailure,
         BuildInput,
+        ScanRequest,
     )
 
 _GENERIC = "The build failed unexpectedly. Try again; if it keeps failing, check the worker logs."
@@ -65,6 +73,13 @@ class BuildImageWorkflow:
             )
             await self._finish(ACTIVITY_FAIL, BuildFailure(inp.build_id, inp.org_id, message))
             return "failed"
+        if workflow.patched("scan-after-build"):
+            # Scan the image separately (Phase 5e); the build is done either way.
+            with contextlib.suppress(WorkflowAlreadyStartedError):
+                await workflow.start_child_workflow(
+                    SCAN_WORKFLOW, ScanRequest(inp.build_id, inp.org_id),
+                    id=f"scan-{inp.build_id}", parent_close_policy=ParentClosePolicy.ABANDON,
+                )  # fmt: skip
         return "succeeded"
 
     async def _finish(self, activity_name: str, payload: BuildFailure) -> None:

@@ -227,6 +227,29 @@ async def get_succeeded_build(
     ).scalar_one_or_none()
 
 
+async def scan_target(
+    db: AsyncSession, org_id: uuid.UUID, build_id: uuid.UUID
+) -> tuple[uuid.UUID, str, str] | None:
+    """(project ID, image reference, digest) of a succeeded build, for scanning."""
+    b = (
+        await db.execute(
+            select(Build).where(
+                Build.org_id == org_id,
+                Build.id == build_id,
+                Build.status == "succeeded",
+                Build.image_digest.is_not(None),
+            )
+        )
+    ).scalar_one_or_none()
+    return (b.project_id, b.image_ref, b.image_digest or "") if b else None
+
+
+def pinned_image(image_ref: str, digest: str) -> str:
+    """``registry/repo@sha256:…`` from a build's tagged reference and its digest."""
+    head, _, last = image_ref.rpartition("/")
+    return f"{head}/{last.split(':', 1)[0]}@{digest}"
+
+
 async def _get(db: AsyncSession, ctx: OrgContext, project_slug: str, build_id: uuid.UUID) -> Build:
     project = await projects.get_project(db, ctx, project_slug)
     row = (
