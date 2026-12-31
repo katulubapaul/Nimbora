@@ -123,6 +123,16 @@ async def environment_status(
     )
 
 
+async def live_container(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> str | None:
+    """The container serving a local environment now (None if nothing is deployed)."""
+    rt = await db.get(EnvironmentRuntime, environment_id)
+    if rt is None or rt.org_id != org_id or not rt.container:
+        return None
+    return rt.container
+
+
 async def list_releases(
     db: AsyncSession,
     ctx: OrgContext,

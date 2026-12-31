@@ -54,6 +54,20 @@ class RouteIn(BaseModel):
     port: int = Field(ge=1, le=65535)
 
 
+class LogsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    org_id: uuid.UUID
+    container: str = Field(max_length=120)
+    since: int = Field(ge=0)  # Unix time
+    tail: int = Field(ge=1, le=5000)
+
+
+class ContainerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    org_id: uuid.UUID
+    container: str = Field(max_length=120)
+
+
 class PruneIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     keep: str | None = Field(default=None, max_length=120)
@@ -243,6 +257,36 @@ def create_agent_app(
         dial = dial_for(st, info, body.container, policy.org_network(body.org_id), body.port)
         await st.caddy.upsert_route(str(environment_id), body.hostname, dial)
         return {"status": "ok", "dial": dial}
+
+    async def environment_container(
+        st: State, environment_id: uuid.UUID, org_id: uuid.UUID, container: str
+    ) -> str:
+        """Only Nimbora's containers of this organization and environment can be read."""
+        if not policy.is_managed_name(container):
+            raise policy.PolicyError("Unknown container.")
+        info = await st.docker.inspect(container)
+        labels = ((info or {}).get("Config") or {}).get("Labels") or {}
+        if (
+            labels.get(policy.MANAGED) != "true"
+            or labels.get("nimbora.org") != str(org_id)
+            or labels.get("nimbora.environment") != str(environment_id)
+        ):
+            raise policy.PolicyError("Unknown container.")
+        return container
+
+    @app.post("/v1/environments/{environment_id}/logs")
+    async def logs(environment_id: uuid.UUID, body: LogsIn, st: AgentState) -> dict[str, Any]:
+        name = await environment_container(st, environment_id, body.org_id, body.container)
+        lines = await st.docker.logs(
+            name, tail=body.tail, since=body.since, max_bytes=st.settings.logs_max_bytes
+        )
+        return {"lines": [{"time": t, "stream": s, "message": m} for t, s, m in lines]}
+
+    @app.post("/v1/environments/{environment_id}/stats")
+    async def stats(environment_id: uuid.UUID, body: ContainerIn, st: AgentState) -> dict[str, Any]:
+        name = await environment_container(st, environment_id, body.org_id, body.container)
+        raw = await st.docker.stats(name)
+        return {"usage": policy.usage(raw) if raw else None}
 
     @app.post("/v1/environments/{environment_id}/prune")
     async def prune(environment_id: uuid.UUID, body: PruneIn, st: AgentState) -> dict[str, int]:

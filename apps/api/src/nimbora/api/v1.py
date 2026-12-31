@@ -9,6 +9,7 @@ from nimbora.modules.detection import router as detection
 from nimbora.modules.domains import router as domains
 from nimbora.modules.identity import router as identity
 from nimbora.modules.infra import router as infra
+from nimbora.modules.observe import router as observe
 from nimbora.modules.orgs import router as orgs
 from nimbora.modules.projects import router as projects
 from nimbora.modules.providers import router as providers
@@ -33,6 +34,7 @@ router.include_router(providers.router)
 router.include_router(infra.router)
 router.include_router(variables.router)
 router.include_router(domains.router)
+router.include_router(observe.router)
 router.include_router(webhooks.router)
 
 probes_router = system.probes_router

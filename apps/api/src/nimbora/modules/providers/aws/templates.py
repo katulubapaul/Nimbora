@@ -14,13 +14,14 @@ ROLE_ARN = re.compile(
     r"^arn:aws:iam::(?P<account>[0-9]{12}):role/(?:[A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$"
 )
 # Bump when the role's permissions change; verification records which version a role has.
-TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1", "4d-1", "4e-1", "5a-1", "5b-1")  # oldest first
+TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1", "4d-1", "4e-1", "5a-1", "5b-1", "5c-1")  # oldest first
 INFRA_MIN_VERSION = "4b-1"  # roles older than this cannot run OpenTofu plans
 ECS_MIN_VERSION = "4c-1"  # roles older than this cannot run apps on ECS
 DATABASE_MIN_VERSION = "4d-1"  # roles older than this cannot create databases
 SITES_MIN_VERSION = "4e-1"  # roles older than this cannot host static sites
 APP_SECRETS_MIN_VERSION = "5a-1"  # roles older than this cannot give apps on ECS secrets
 DOMAINS_MIN_VERSION = "5b-1"  # roles older than this cannot request certificates
+METRICS_MIN_VERSION = "5c-1"  # roles older than this cannot read CloudWatch metrics
 TEMPLATE_VERSION = TEMPLATE_VERSIONS[-1]
 
 
@@ -52,6 +53,10 @@ def supports_app_secrets(version: str | None) -> bool:
 
 def supports_domains(version: str | None) -> bool:
     return _at_least(version, DOMAINS_MIN_VERSION)
+
+
+def supports_metrics(version: str | None) -> bool:
+    return _at_least(version, METRICS_MIN_VERSION)
 
 
 def app_secret_name(environment_id: uuid.UUID) -> str:
@@ -534,6 +539,26 @@ def _certificates_policy() -> dict[str, Any]:
     }
 
 
+def _observe_policy() -> dict[str, Any]:
+    """Phase 5c: read metrics for the charts on environment pages. CloudWatch has no
+    resource-level permissions for reading metrics; the role can only read, never write or
+    create alarms. App logs fall under the apps policy (log groups /nimbora/*)."""
+    return {
+        "PolicyName": "nimbora-observe",
+        "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Sid": "ReadMetrics",
+                    "Effect": "Allow",
+                    "Action": ["cloudwatch:GetMetricData", "cloudwatch:ListMetrics"],
+                    "Resource": "*",
+                }
+            ],
+        },
+    }
+
+
 def _task_execution_role(connection_id: uuid.UUID) -> dict[str, Any]:
     """Used by ECS to pull Nimbora's images and write logs; apps get no AWS permissions."""
     return {
@@ -633,7 +658,8 @@ def cloudformation_template(
         "Description": (
             f"Lets Nimbora assume a role in this account (template {TEMPLATE_VERSION}): "
             "OpenTofu state, networks tagged managed-by=nimbora, apps on ECS, PostgreSQL, "
-            "static sites, app secrets, and certificates named or tagged nimbora."
+            "static sites, app secrets, certificates, and read-only metrics, named or tagged "
+            "nimbora."
         ),
         "Resources": {
             "StateBucket": {
@@ -707,6 +733,7 @@ def cloudformation_template(
                         _sites_policy(connection_id),
                         _app_secrets_policy(),
                         _certificates_policy(),
+                        _observe_policy(),
                     ],
                     "Tags": [
                         {"Key": "managed-by", "Value": "nimbora"},

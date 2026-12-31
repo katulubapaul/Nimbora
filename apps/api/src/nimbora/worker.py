@@ -47,6 +47,8 @@ from nimbora.modules.infra.workflows import (
     CheckStackDriftWorkflow,
     PlanWorkflow,
 )
+from nimbora.modules.observe.activities import ObserveActivities
+from nimbora.modules.observe.workflows import ReadObservationsWorkflow
 from nimbora.modules.providers.activities import ProviderActivities
 from nimbora.modules.providers.workflows import VerifyConnectionWorkflow
 
@@ -63,6 +65,7 @@ WORKFLOWS = [
     RequestCertificateWorkflow,
     RetireCertificateWorkflow,
     AttachDomainsWorkflow,
+    ReadObservationsWorkflow,
 ]
 DRIFT_SCHEDULE_ID = "nimbora-drift-checks"
 
@@ -99,6 +102,7 @@ def build_worker(client: Client, runtime: Runtime) -> Worker:
         *ProviderActivities(runtime).all(),
         *InfraActivities(runtime).all(),
         *DomainActivities(runtime).all(),
+        *ObserveActivities(runtime).all(),
     ]
     return Worker(
         client,

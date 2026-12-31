@@ -93,6 +93,10 @@ enforces what it can.
 
 ## 7. Logging and audit
 
+App logs (Phase 5c) are read on demand and never stored by Nimbora: the worker writes each read
+to the artifact store, the API returns and deletes it. Reading them needs `logs:read`.
+
+
 - Structured JSON logs with request ID. A redaction processor masks keys matching
   `password|secret|token|authorization|cookie|api_key|private_key|credential` (case-insensitive).
 - Audit events for all state changes and all authorization denials on sensitive operations.

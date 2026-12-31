@@ -141,7 +141,7 @@ def test_app_secrets_are_written_by_nimbora_and_never_read_by_it() -> None:
 def test_certificates_are_managed_only_when_tagged_by_nimbora() -> None:
     t = templates.cloudformation_template(PRINCIPAL, EXTERNAL_ID, uuid.uuid4())
     access = t["Resources"]["NimboraAccessRole"]["Properties"]
-    assert {"Key": "nimbora-template", "Value": "5b-1"} in access["Tags"]
+    assert {"Key": "nimbora-template", "Value": templates.TEMPLATE_VERSION} in access["Tags"]
     policy = next(p for p in access["Policies"] if p["PolicyName"] == "nimbora-certificates")
     statements = {s["Sid"]: s for s in policy["PolicyDocument"]["Statement"]}
     assert statements["CreateTagged"]["Condition"] == {"StringEquals": templates.REQUEST_TAG}
@@ -163,3 +163,14 @@ def test_access_role_policies_fit_the_iam_inline_limit() -> None:
     body = json.dumps([p["PolicyDocument"] for p in policies], separators=(",", ":"))
     body = body.replace("${AWS::Partition}", "aws-us-gov").replace("${AWS::AccountId}", "1" * 12)
     assert len(body) < 9_500, len(body)
+
+
+def test_metrics_are_read_only() -> None:
+    t = templates.cloudformation_template(PRINCIPAL, EXTERNAL_ID, uuid.uuid4())
+    access = t["Resources"]["NimboraAccessRole"]["Properties"]
+    assert {"Key": "nimbora-template", "Value": "5c-1"} in access["Tags"]
+    policy = next(p for p in access["Policies"] if p["PolicyName"] == "nimbora-observe")
+    actions = {a for s in policy["PolicyDocument"]["Statement"] for a in s["Action"]}
+    assert actions == {"cloudwatch:GetMetricData", "cloudwatch:ListMetrics"}
+    assert templates.supports_metrics("5c-1")
+    assert not templates.supports_metrics("5b-1")

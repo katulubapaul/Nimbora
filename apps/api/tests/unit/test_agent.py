@@ -335,3 +335,59 @@ async def test_agent_validation_errors_never_echo_the_body(agent: A) -> None:
     assert r.status_code == 422
     assert "s3cret-value" not in r.text
     assert r.json()["error"].startswith("Invalid request (")
+
+
+async def test_logs_and_stats_of_an_environments_container(agent: A) -> None:
+    name = (await agent.deploy()).json()["container"]
+    body = {"org_id": str(ORG), "container": name, "since": 0, "tail": 100}
+    r = await agent.call("POST", f"/v1/environments/{ENV}/logs", body)
+    assert r.status_code == 200, r.text
+    lines = r.json()["lines"]
+    assert [(x["stream"], x["message"]) for x in lines[:2]] == [
+        ("stdout", f"listening on :{agent.port}"),
+        ("stderr", "warning: running with defaults"),
+    ]
+    assert all(x["time"].endswith("Z") for x in lines)
+    assert any(x["message"].startswith("GET / HTTP/1.1") for x in lines)  # health check
+    tail = await agent.call("POST", f"/v1/environments/{ENV}/logs", {**body, "tail": 1})
+    assert len(tail.json()["lines"]) == 1
+    later = await agent.call(
+        "POST", f"/v1/environments/{ENV}/logs", {**body, "since": 4_000_000_000}
+    )
+    assert later.json()["lines"] == []
+
+    s = await agent.call(
+        "POST", f"/v1/environments/{ENV}/stats", {"org_id": str(ORG), "container": name}
+    )
+    assert s.status_code == 200, s.text
+    usage = s.json()["usage"]
+    assert usage["cpu_percent"] == 20.0  # 0.1 s of 2 s across 4 CPUs
+    assert usage["memory_bytes"] == 52 * 1024 * 1024  # page cache excluded
+    assert usage["pids"] == 7
+
+
+async def test_logs_only_for_the_callers_own_containers(agent: A) -> None:
+    name = (await agent.deploy()).json()["container"]
+    for org, env, container in (
+        (OTHER_ORG, ENV, name), (ORG, uuid.uuid4(), name), (ORG, ENV, "nimbora-caddy"),
+        (ORG, ENV, "nimbora-app-" + "0" * 32),
+    ):  # fmt: skip
+        r = await agent.call(
+            "POST", f"/v1/environments/{env}/logs",
+            {"org_id": str(org), "container": container, "since": 0, "tail": 10},
+        )  # fmt: skip
+        assert r.status_code == 422, (org, env, container)
+        assert r.json()["error"] == "Unknown container."
+    big = await agent.call(
+        "POST", f"/v1/environments/{ENV}/logs",
+        {"org_id": str(ORG), "container": name, "since": 0, "tail": 999_999},
+    )  # fmt: skip
+    assert big.status_code == 422
+
+
+def test_usage_handles_first_samples_and_cgroup_v1() -> None:
+    assert policy.usage({})["cpu_percent"] is None
+    v1 = policy.usage(
+        {"memory_stats": {"usage": 100, "limit": 1000, "stats": {"total_inactive_file": 40}}}
+    )
+    assert (v1["memory_bytes"], v1["memory_limit_bytes"]) == (60, 1000)

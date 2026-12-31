@@ -131,3 +131,28 @@ def container_body(
         },
         "NetworkingConfig": {"EndpointsConfig": {network: {}}},
     }
+
+
+def usage(stats: dict[str, Any]) -> dict[str, float | int | None]:
+    """CPU percent (of the whole host, like `docker stats`), memory, and processes."""
+    cpu, pre = stats.get("cpu_stats") or {}, stats.get("precpu_stats") or {}
+    total = (cpu.get("cpu_usage") or {}).get("total_usage", 0)
+    pre_total = (pre.get("cpu_usage") or {}).get("total_usage", 0)
+    system, pre_system = cpu.get("system_cpu_usage", 0), pre.get("system_cpu_usage", 0)
+    cpus = (
+        cpu.get("online_cpus") or len((cpu.get("cpu_usage") or {}).get("percpu_usage") or []) or 1
+    )
+    cpu_percent = None
+    if system > pre_system and total >= pre_total and pre_system:
+        cpu_percent = round((total - pre_total) / (system - pre_system) * cpus * 100, 2)
+    mem = stats.get("memory_stats") or {}
+    detail = mem.get("stats") or {}
+    used = mem.get("usage")
+    if used is not None:  # what `docker stats` shows: page cache excluded
+        used -= detail.get("inactive_file", detail.get("total_inactive_file", 0))
+    return {
+        "cpu_percent": cpu_percent,
+        "memory_bytes": used,
+        "memory_limit_bytes": mem.get("limit"),
+        "pids": (stats.get("pids_stats") or {}).get("current"),
+    }

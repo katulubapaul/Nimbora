@@ -267,5 +267,15 @@ reserved. Changes apply on the next deployment. The deploy agent's `POST /v1/dep
 | POST | `…/domains/certificate-retries` | `infra:write` | after ACM failed (for example a CAA record) |
 | POST | `…/domains/plans` | `infra:write` | `202 {kind, plan}`. `kind: network` adds the load balancer's HTTPS listener first; plan again after it applies. `409` while the certificate is not issued |
 
+## Phase 5c (implemented): logs and metrics
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/projects/{p}/environments/{e}/logs?range=15m\|1h\|6h\|24h&limit=1..2000&search=` | `logs:read` | `{source: docker\|cloudwatch\|none, available, reason, lines: [{time, stream, message}], truncated}`. Newest lines, oldest first |
+| GET | `/orgs/{org}/projects/{p}/environments/{e}/metrics?window=1h\|6h\|24h\|7d` | `environment:read` | `{source, available, reason, window, series: [{name, label, unit, points: [[time, value]]}], current}`. `current` (local only): one Docker sample |
+
+Both answer `429` after 30 reads per user per minute and `503` when the workflow service is
+down. The deploy agent gained `POST /v1/environments/{id}/logs` and `/stats` (own containers only).
+
 ### Phase 5–7
 Alerts, scans, budgets, AI conversations, webhooks. Specified in each phase's spec.

@@ -163,6 +163,14 @@ the new one is attached. Removing a name keeps it working until the next domain 
 environment with certificates cannot be deleted until its domains are removed. Requires template
 `5b-1`.
 
+## 9. Logs and metrics (Phase 5c)
+
+**Logs and metrics** on an environment shows the app's output from CloudWatch Logs (the
+`/nimbora/…` log group, kept 30 days) and charts from CloudWatch: ECS CPU and memory, and the
+load balancer's requests, server errors, and response time for this environment (CloudFront
+requests and error rates for static sites). Charts need template `5c-1`
+(`cloudwatch:GetMetricData`, read only). Nimbora reads on demand and stores nothing.
+
 ## Manual verification checklist (real AWS)
 
 1. With `NIMBORA_AWS_PRINCIPAL_ARN` set and worker credentials in place, the Cloud page offers
@@ -225,3 +233,9 @@ environment with certificates cannot be deleted until its domains are removed. R
     the distribution lists the name as an alternate domain and serves it over HTTPS.
 32. A CAA record that excludes Amazon makes the certificate fail with the CAA message, and
     **Request again** works after fixing the record.
+33. After updating to `5c-1`, **Logs and metrics** on an ECS environment shows the app's newest
+    output with the task ID, and a search finds a known line.
+34. The CPU and memory charts match the ECS console; requests and 5xx match the target group's
+    monitoring tab after sending some traffic.
+35. A static site's request chart moves after loading the site (CloudFront metrics can lag a
+    few minutes).
