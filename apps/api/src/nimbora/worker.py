@@ -34,6 +34,12 @@ from nimbora.modules.deployments.activities import DeploymentActivities
 from nimbora.modules.deployments.workflows import DeployReleaseWorkflow, TeardownWorkflow
 from nimbora.modules.detection.activities import DetectionActivities
 from nimbora.modules.detection.workflows import DetectApplicationWorkflow
+from nimbora.modules.domains.activities import DomainActivities
+from nimbora.modules.domains.workflows import (
+    AttachDomainsWorkflow,
+    RequestCertificateWorkflow,
+    RetireCertificateWorkflow,
+)
 from nimbora.modules.infra.activities import InfraActivities
 from nimbora.modules.infra.workflows import (
     ApplyWorkflow,
@@ -54,6 +60,9 @@ WORKFLOWS = [
     ApplyWorkflow,
     CheckStackDriftWorkflow,
     CheckAllDriftWorkflow,
+    RequestCertificateWorkflow,
+    RetireCertificateWorkflow,
+    AttachDomainsWorkflow,
 ]
 DRIFT_SCHEDULE_ID = "nimbora-drift-checks"
 
@@ -89,6 +98,7 @@ def build_worker(client: Client, runtime: Runtime) -> Worker:
         *DeploymentActivities(runtime).all(),
         *ProviderActivities(runtime).all(),
         *InfraActivities(runtime).all(),
+        *DomainActivities(runtime).all(),
     ]
     return Worker(
         client,

@@ -63,7 +63,7 @@ _EMULATOR_IGNORES = {
 # Services the modules call; an endpoint override (emulators) applies to all of them.
 _ENDPOINT_SERVICES = (
     "ec2", "s3", "sts", "iam", "ecs", "ecr", "elbv2", "cloudwatchlogs", "rds", "secretsmanager",
-    "kms", "cloudfront",
+    "kms", "cloudfront", "acm",
 )  # fmt: skip
 TRUNCATED = b"\n[nimbora] Output truncated.\n"
 _HEARTBEAT_SECONDS = 15
@@ -169,7 +169,9 @@ def prepare(
         "provider_installation {\n"
         "  filesystem_mirror {\n"
         f"    path    = {_hcl_string(str(settings.tofu_mirror_dir.resolve()))}\n"
-        '    include = ["registry.opentofu.org/hashicorp/aws"]\n'
+        # Only the providers Nimbora's modules pin (tls: the load balancer's placeholder cert).
+        '    include = ["registry.opentofu.org/hashicorp/aws",'
+        ' "registry.opentofu.org/hashicorp/tls"]\n'
         "  }\n"
         "}\n"
         f"plugin_cache_dir = {_hcl_string(str(settings.tofu_plugin_cache_dir.resolve()))}\n"

@@ -102,8 +102,8 @@ environment go to ECS:
 3. it updates the service and waits for ECS's rollout. If the new tasks fail, ECS's circuit
    breaker rolls back and the previous release keeps serving.
 
-The app is reachable at `http://<load balancer DNS name>:<port>/`. It is **plain HTTP** until
-custom domains with HTTPS arrive in Phase 5. Tasks run in public subnets with public IPs (there
+The app is reachable at `http://<load balancer DNS name>:<port>/`, which is **plain HTTP**. Add
+a custom domain (section 8) for HTTPS. Tasks run in public subnets with public IPs (there
 is no NAT gateway) and accept traffic only from the load balancer.
 
 ## 5. Databases (Phase 4d)
@@ -138,6 +138,31 @@ like any change.
 
 Redis (ElastiCache) is not available yet: it could not be tested.
 
+## 8. Custom domains with HTTPS (Phase 5b)
+
+On an environment that runs on AWS, **Add domain** asks ACM for a certificate (free). Nimbora
+never changes your DNS; it shows the records to create at your DNS provider:
+
+- one **validation** CNAME per name, so ACM can issue (and later renew) the certificate. Keep it;
+- one **traffic** record per name pointing at the load balancer (ECS) or the CloudFront
+  distribution (static sites): a CNAME, or your provider's ALIAS/ANAME at a zone apex.
+
+Nimbora checks ACM automatically until the certificate is issued (ACM gives up after 72 hours).
+Then **Plan domains** attaches the names through a normal plan and approval:
+
+- ECS: the first domain in a network starts with a network plan that adds an HTTPS listener on
+  port 443 (TLS 1.2 or newer), a redirect from port 80, and a self-signed placeholder
+  certificate that is only served, with a 404, to clients asking for names Nimbora does not
+  host. Plan again after it applies: the environment's certificate and a host rule are added.
+- Static sites: CloudFront gets the names and the certificate (requested in `us-east-1`, as
+  CloudFront requires). No network step.
+
+Up to 5 names per environment; one certificate covers all of them, so adding a name requests a
+new certificate (only the new name needs a validation record) and the old one is deleted once
+the new one is attached. Removing a name keeps it working until the next domain plan. An
+environment with certificates cannot be deleted until its domains are removed. Requires template
+`5b-1`.
+
 ## Manual verification checklist (real AWS)
 
 1. With `NIMBORA_AWS_PRINCIPAL_ARN` set and worker credentials in place, the Cloud page offers
@@ -165,12 +190,6 @@ Redis (ElastiCache) is not available yet: it could not be tested.
 14. Deploy a build whose app exits at startup: the deployment fails, ECS rolls back, and the URL
     still serves the previous release.
 15. The task has no task role, and its security group admits only the load balancer.
-16. After updating to template `5a-1` and verifying again, add a secret and a plain variable to
-    an environment on ECS and deploy: the secret `nimbora/<environment id>/app` exists, uses the
-    `alias/nimbora-secrets-…` key, the task definition shows the plain variable and only a
-    `valueFrom` for the secret, and the running app sees both values.
-17. With Nimbora's role session, `secretsmanager:GetSecretValue` on that secret is denied.
-18. Destroying the app's AWS resources schedules the secret for deletion (7 days).
 16. After updating to `4d-1`, **Add PostgreSQL** creates an instance with a managed secret; the
     next deployment's app can connect using only the `PG*` variables.
 17. With the role's own session, `secretsmanager:GetSecretValue` on that secret is denied.
@@ -183,3 +202,26 @@ Redis (ElastiCache) is not available yet: it could not be tested.
     listed attributes in an issue: they may need to join the not-drift list).
 23. Change a tag on the VPC in the console; the next check reports it; **Plan again to
     restore** removes the change.
+24. After updating to template `5a-1` and verifying again, add a secret and a plain variable to
+    an environment on ECS and deploy: the secret `nimbora/<environment id>/app` exists, uses the
+    `alias/nimbora-secrets-…` key, the task definition shows the plain variable and only a
+    `valueFrom` for the secret, and the running app sees both values.
+25. With Nimbora's role session, `secretsmanager:GetSecretValue` on that secret is denied.
+26. Destroying the app's AWS resources schedules the secret for deletion (7 days).
+27. After updating to template `5b-1`, add a domain you control to an environment on ECS: ACM
+    shows a pending certificate tagged `managed-by=nimbora` with the same validation CNAME
+    Nimbora shows; after you create it, the certificate is issued within about 30 minutes and
+    Nimbora shows the domain as "certificate issued".
+28. **Plan domains** first plans the network (HTTPS listener, port 80 redirect, placeholder
+    certificate); after it applies, plan again: the listener gets the certificate and a host rule.
+    With the traffic CNAME in place, `https://<domain>/` serves the app with a valid certificate,
+    `http://<domain>/` redirects to HTTPS, and `curl -k https://<load balancer DNS name>/`
+    answers 404 with the placeholder certificate.
+29. Add a second name: a new certificate covers both; after the domain plan applies, the first
+    certificate is deleted from ACM.
+30. Remove all names and plan: the rule and listener certificate are gone and the certificate is
+    deleted (CloudFront can take up to an hour to release a certificate; Nimbora keeps trying).
+31. On a static site, a domain's certificate is requested in `us-east-1`; after the domain plan,
+    the distribution lists the name as an alternate domain and serves it over HTTPS.
+32. A CAA record that excludes Amazon makes the certificate fail with the CAA message, and
+    **Request again** works after fixing the record.

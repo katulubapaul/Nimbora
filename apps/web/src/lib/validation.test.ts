@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet } from "./validation";
+import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet, domainAdd } from "./validation";
 
 const baseSpec = {
   runtime: "python",
@@ -113,4 +113,17 @@ describe("variableSet", () => {
     expect(variableSet.safeParse({ name: "A", value: "é".repeat(16 * 1024 + 1), secret: false }).success).toBe(false);
     expect(variableSet.safeParse({ name: "A", value: "a\u0000b", secret: false }).success).toBe(false);
   });
+});
+
+describe("domainAdd", () => {
+  it("normalizes host names", () => {
+    expect(domainAdd.parse({ hostname: " WWW.Example.com. " }).hostname).toBe("www.example.com");
+  });
+
+  it.each(["https://example.com", "example.com/x", "*.example.com", "localhost", "a..b.com", "-a.example.com"])(
+    "rejects %j",
+    (hostname) => {
+      expect(domainAdd.safeParse({ hostname }).success).toBe(false);
+    },
+  );
 });

@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/schemas";
 import { unwrap } from "@/lib/api/server";
 
+import { EnvironmentDomains } from "./domains-section";
 import { EnvironmentVariables } from "./variables-section";
 import { decideDeployment, deployBuildAction, hostSite, planPostgres, rollbackTo, runOnAws } from "../../actions";
 
@@ -127,8 +128,8 @@ export async function EnvironmentDeployments({
       )}
       {status.target === "aws" && (
         <p className="text-muted-foreground">
-          Runs on AWS (ECS Fargate, {status.target_region}). The address is plain HTTP until custom
-          domains with HTTPS arrive.
+          Runs on AWS (ECS Fargate, {status.target_region}). The load balancer address below is plain
+          HTTP; add a custom domain for HTTPS.
         </p>
       )}
       {!status.deployments_enabled ? (
@@ -205,6 +206,7 @@ export async function EnvironmentDeployments({
       )}
 
       <EnvironmentVariables api={api} org={org} projectSlug={projectSlug} env={env} target={status.target} />
+      {status.target !== "local" && <EnvironmentDomains api={api} org={org} projectSlug={projectSlug} env={env} />}
 
       {status.target === "aws" && (
         <div className="space-y-1">

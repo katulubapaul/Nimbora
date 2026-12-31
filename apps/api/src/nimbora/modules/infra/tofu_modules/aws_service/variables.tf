@@ -61,3 +61,36 @@ variable "listener_port" {
     error_message = "Listener ports are 10001-10999."
   }
 }
+
+# Custom domains (Phase 5b). Empty: the environment has none.
+variable "hostnames" {
+  type    = list(string)
+  default = []
+  validation {
+    condition     = length(var.hostnames) <= 5 && alltrue([for h in var.hostnames : can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", h))])
+    error_message = "Up to 5 lowercase host names."
+  }
+}
+
+variable "certificate_arn" {
+  type    = string
+  default = ""
+  validation {
+    condition     = var.certificate_arn == "" || can(regex("^arn:aws[a-z-]*:acm:[a-z0-9-]+:[0-9]{12}:certificate/[0-9a-f-]+$", var.certificate_arn))
+    error_message = "Invalid certificate ARN."
+  }
+}
+
+variable "https_listener_arn" {
+  type    = string
+  default = ""
+}
+
+variable "rule_priority" {
+  type    = number
+  default = 1
+  validation {
+    condition     = var.rule_priority >= 1 && var.rule_priority <= 999
+    error_message = "Rule priorities are 1-999."
+  }
+}

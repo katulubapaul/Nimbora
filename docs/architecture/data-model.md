@@ -178,7 +178,15 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   `environment_id` (CASCADE), `name` (unique per environment), `secret`, `value` (plain only),
   `ciphertext bytea` (secrets only; a check constraint enforces one or the other),
   `updated_by_user_id`, timestamps. Secret plaintext is never stored.
-- `domains`, `certificates`, `alert_rules`, `notification_channels`, `scan_results`,
+- `domains` (implemented, migration `0012`, RLS): `org_id`, `project_id`, `environment_id`
+  (CASCADE), `hostname` (unique per organization), `created_by_user_id`, `created_at`. The
+  environment's desired names.
+- `certificates` (implemented, migration `0012`, RLS): `org_id`, `environment_id`,
+  `connection_id` (RESTRICT), `region`, `hostnames` (jsonb), `status` (`requesting`,
+  `pending_validation`, `issued`, `failed`, `retiring`, `deleted`), `arn`, `validation` (jsonb:
+  the CNAMEs ACM asks for), `error`, `issued_at`, timestamps. Which certificate is attached comes
+  from the service or site stack's last applied settings.
+- `alert_rules`, `notification_channels`, `scan_results`,
   `findings`, `budgets`, `cost_snapshots`.
 
 ## Phase 6 tables

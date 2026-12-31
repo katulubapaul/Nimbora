@@ -257,5 +257,15 @@ Names match `^[A-Z_][A-Z0-9_]{0,127}$`; `PORT` and the prefixes `NIMBORA_`, `AWS
 reserved. Changes apply on the next deployment. The deploy agent's `POST /v1/deploy` takes an
 `env` object (validated again) and never echoes request bodies in errors.
 
+## Phase 5b (implemented): custom domains
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/projects/{p}/environments/{e}/domains` | `environment:read` | `{target, supported, reason, dns_target, domains: [{hostname, status, https_url}], records: [{purpose, hostname, type, name, value}], certificate: {status, hostnames, error}, plan_needed, max_domains}`. Status: `requesting`, `validating`, `ready`, `failed`, `live`, `removing` |
+| POST | `…/domains` | `infra:write` | `{hostname}` → `201`; requests a certificate for all the environment's names. `422` invalid or reserved name; `409` not on AWS, role older than `5b-1`, duplicate in the organization, or more than 5 |
+| DELETE | `…/domains/{hostname}` | `infra:write` | `200`; the name stays attached until a domain plan applies |
+| POST | `…/domains/certificate-retries` | `infra:write` | after ACM failed (for example a CAA record) |
+| POST | `…/domains/plans` | `infra:write` | `202 {kind, plan}`. `kind: network` adds the load balancer's HTTPS listener first; plan again after it applies. `409` while the certificate is not issued |
+
 ### Phase 5–7
-Domains, alerts, scans, budgets, AI conversations, webhooks. Specified in each phase's spec.
+Alerts, scans, budgets, AI conversations, webhooks. Specified in each phase's spec.

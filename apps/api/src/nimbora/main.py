@@ -21,6 +21,7 @@ from nimbora.core.middleware import (
 )
 from nimbora.core.runtime import Runtime
 from nimbora.modules.deployments import service as deployments
+from nimbora.modules.domains import service as domains
 from nimbora.modules.infra import service as infra
 
 OPENAPI_URL = f"{v1.API_V1_PREFIX}/openapi.json"
@@ -37,7 +38,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runtime = Runtime.create(settings)
         app.state.runtime = runtime
-        # infra first: it may refuse a deletion before deployments start tearing anything down.
+        # domains and infra first: they may refuse a deletion before deployments tear anything down.
+        domains.configure_events()
         infra.configure_events()
         deployments.configure_events(settings, runtime.temporal)
         log.info("startup", version=__version__, environment=settings.environment)

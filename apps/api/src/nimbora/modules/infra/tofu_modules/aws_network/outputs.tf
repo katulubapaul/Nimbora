@@ -29,3 +29,7 @@ output "load_balancer_security_group_id" {
 output "cluster_arn" {
   value = var.load_balancer ? aws_ecs_cluster.apps[0].arn : null
 }
+
+output "https_listener_arn" {
+  value = local.https ? aws_lb_listener.https[0].arn : null
+}

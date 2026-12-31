@@ -91,7 +91,7 @@ async def e(
         aws_endpoint_url=moto_url, aws_ca_bundle=ca_bundle, tofu_path=TOFU, tofu_mirror_dir=Path(MIRROR or "/nonexistent"),
         tofu_plugin_cache_dir=Path(PLUGIN_CACHE) if PLUGIN_CACHE else tmp_path_factory.getbasetemp() / "tofu-cache",
         infra_work_dir=tmp_path / "infra-work",
-        ecs_poll_seconds=0.2, ecs_rollout_timeout_seconds=60,
+        ecs_poll_seconds=0.2, ecs_rollout_timeout_seconds=60, certificate_poll_seconds=1,
     )  # fmt: skip
     runtime = Runtime.create(settings)
     try:

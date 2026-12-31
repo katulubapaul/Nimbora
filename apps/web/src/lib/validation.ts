@@ -162,3 +162,18 @@ export const variableSet = z.object({
     .refine((v) => !v.includes("\u0000"), "Values cannot contain NUL characters."),
   secret: z.boolean(),
 });
+
+// Quick checks for custom domains; the API applies the full rules (reserved names, apps domain).
+export const domainAdd = z.object({
+  hostname: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((h) => h.replace(/\.$/, ""))
+    .refine((h) => !h.includes("://") && !h.includes("/"), "Enter only the host name, such as www.example.com.")
+    .refine((h) => !h.startsWith("*"), "Wildcard domains are not supported. Add each name you need.")
+    .refine(
+      (h) => h.length <= 253 && /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(h),
+      "Use letters, digits, and hyphens, with at least one dot (for example app.example.com).",
+    ),
+});
