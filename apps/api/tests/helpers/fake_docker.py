@@ -9,8 +9,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import datetime as dt
 import itertools
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import unquote
@@ -30,6 +32,8 @@ class Container:
     ip: str
     running: bool = False
     server: asyncio.Server | None = None
+    # (unix time, stream 1=stdout 2=stderr, text), like the json-file log driver keeps
+    log: list[tuple[float, int, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -56,7 +60,9 @@ class FakeDocker:
 
         async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             with contextlib.suppress(Exception):
-                await reader.readuntil(b"\r\n\r\n")
+                head = await reader.readuntil(b"\r\n\r\n")
+                line = head.split(b"\r\n", 1)[0].decode(errors="replace")
+                c.log.append((time.time(), 1, f"{line} 200"))
                 body = f"hello from {c.name}\n".encode()
                 writer.write(
                     b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
@@ -130,8 +136,13 @@ class FakeDocker:
             if c is None:
                 return JSONResponse({"message": "no such container"}, 404)
             c.running = True
+            port = next(iter(c.body["ExposedPorts"])).split("/")[0]
             if c.body["Image"].rsplit("@", 1)[-1] not in self.broken:
+                c.log.append((time.time(), 1, f"listening on :{port}"))
+                c.log.append((time.time(), 2, "warning: running with defaults"))
                 await self._serve_app(c)
+            else:
+                c.log.append((time.time(), 1, "listening on nothing (simulated crash)"))
             return Response(status_code=204)
 
         async def container_inspect(request: Request) -> Response:
@@ -171,9 +182,42 @@ class FakeDocker:
             return JSONResponse(out)
 
         async def container_logs(request: Request) -> Response:
-            text = b"listening on nothing (simulated crash)\n"
-            frame = bytes([1, 0, 0, 0]) + len(text).to_bytes(4, "big") + text
-            return Response(frame)
+            c = self._find(request.path_params["ref"])
+            if c is None:
+                return JSONResponse({"message": "no such container"}, 404)
+            q = request.query_params
+            since = float(q.get("since", "0") or 0)
+            entries = [e for e in c.log if e[0] >= since]
+            tail = q.get("tail", "all")
+            if tail != "all":
+                entries = entries[-int(tail) :] if int(tail) else []
+            out = bytearray()
+            for at, stream, text in entries:
+                stamp = (
+                    dt.datetime.fromtimestamp(at, dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%f000Z") + " "
+                    if q.get("timestamps") == "true"
+                    else ""
+                )
+                data = f"{stamp}{text}\n".encode()
+                out += bytes([stream, 0, 0, 0]) + len(data).to_bytes(4, "big") + data
+            return Response(bytes(out))
+
+        async def container_stats(request: Request) -> Response:
+            c = self._find(request.path_params["ref"])
+            if c is None:
+                return JSONResponse({"message": "no such container"}, 404)
+            limit = int(c.body["HostConfig"]["Memory"])
+            return JSONResponse(
+                {
+                    "cpu_stats": {"cpu_usage": {"total_usage": 3_000_000_000},
+                                  "system_cpu_usage": 120_000_000_000, "online_cpus": 4},
+                    "precpu_stats": {"cpu_usage": {"total_usage": 2_900_000_000},
+                                     "system_cpu_usage": 118_000_000_000},
+                    "memory_stats": {"usage": 60 * 1024 * 1024, "limit": limit,
+                                     "stats": {"inactive_file": 8 * 1024 * 1024}},
+                    "pids_stats": {"current": 7},
+                }
+            )  # fmt: skip
 
         p = "/v1.43"
         return Starlette(
@@ -188,6 +232,7 @@ class FakeDocker:
                 Route(f"{p}/containers/{{ref}}/start", container_start, methods=["POST"]),
                 Route(f"{p}/containers/{{ref}}/json", container_inspect),
                 Route(f"{p}/containers/{{ref}}/logs", container_logs),
+                Route(f"{p}/containers/{{ref}}/stats", container_stats),
                 Route(f"{p}/containers/{{ref}}", container_delete, methods=["DELETE"]),
             ]
         )

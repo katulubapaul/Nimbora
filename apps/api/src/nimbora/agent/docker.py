@@ -141,6 +141,53 @@ class Docker:
         data: list[dict[str, Any]] = r.json()
         return data
 
+    async def logs(
+        self, container: str, *, tail: int, since: int, max_bytes: int
+    ) -> list[tuple[str, str, str]]:
+        """(timestamp, stream, text) per line, oldest first. ``since`` is a Unix time."""
+        r = await self._request(
+            "GET",
+            f"/containers/{quote(container)}/logs",
+            params={
+                "stdout": "true",
+                "stderr": "true",
+                "timestamps": "true",
+                "tail": str(tail),
+                "since": str(since),
+            },
+        )
+        if r.status_code == 404:
+            return []
+        if r.status_code != 200:
+            raise DockerError(f"Reading the logs failed: {self._message(r)}")
+        data = r.content[-max_bytes:] if len(r.content) > max_bytes * 2 else r.content
+        frames: list[tuple[str, bytes]] = []
+        i = 0
+        while i + 8 <= len(data) and data[i] in (0, 1, 2):
+            size = int.from_bytes(data[i + 4 : i + 8], "big")
+            frames.append(("stderr" if data[i] == 2 else "stdout", data[i + 8 : i + 8 + size]))
+            i += 8 + size
+        if not frames and data:  # TTY containers are not multiplexed
+            frames = [("stdout", data)]
+        out: list[tuple[str, str, str]] = []
+        for stream, chunk in frames:
+            for raw in chunk.decode("utf-8", errors="replace").splitlines():
+                stamp, _, text = raw.partition(" ")
+                out.append((stamp, stream, text))
+        return out
+
+    async def stats(self, container: str) -> dict[str, Any] | None:
+        """One sample from Docker (it waits about a second to compute CPU usage)."""
+        r = await self._request(
+            "GET", f"/containers/{quote(container)}/stats", params={"stream": "false"}
+        )
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise DockerError(f"Reading resource usage failed: {self._message(r)}")
+        data: dict[str, Any] = r.json()
+        return data
+
     async def logs_tail(self, container: str, lines: int = 30) -> str:
         r = await self._request(
             "GET",

@@ -54,6 +54,7 @@ export const permissions = [
   "deployment:write",
   "deployment:approve",
   "variables:write",
+  "logs:read",
   "cloud:read",
   "cloud:write",
   "infra:read",
@@ -522,3 +523,39 @@ export const domainsSchema = z.object({
 });
 export const domainPlanSchema = z.object({ kind: z.enum(["network", "service", "site"]), plan: planSchema });
 export type Domains = z.infer<typeof domainsSchema>;
+
+// --- logs and metrics (Phase 5c) ---
+export const logRanges = ["15m", "1h", "6h", "24h"] as const;
+export const metricWindows = ["1h", "6h", "24h", "7d"] as const;
+const source = z.enum(["docker", "cloudwatch", "none"]);
+export const logsSchema = z.object({
+  source,
+  available: z.boolean(),
+  reason: z.string().nullable(),
+  lines: z.array(z.object({ time: z.string(), stream: z.string(), message: z.string() })),
+  truncated: z.boolean(),
+});
+export const metricsSchema = z.object({
+  source,
+  available: z.boolean(),
+  reason: z.string().nullable(),
+  window: z.string(),
+  series: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      unit: z.string(),
+      points: z.array(z.tuple([z.string(), z.number()])),
+    }),
+  ),
+  current: z
+    .object({
+      cpu_percent: z.number().nullable(),
+      memory_bytes: z.number().nullable(),
+      memory_limit_bytes: z.number().nullable(),
+      pids: z.number().nullable(),
+    })
+    .nullable(),
+});
+export type Logs = z.infer<typeof logsSchema>;
+export type Metrics = z.infer<typeof metricsSchema>;

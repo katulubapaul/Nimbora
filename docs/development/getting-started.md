@@ -85,6 +85,7 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `DATABASE_URL` | `postgresql+asyncpg://nimbora:nimbora@localhost:5432/nimbora` | Must use `postgresql+asyncpg://`. |
 | `DATABASE_POOL_SIZE` / `DATABASE_MAX_OVERFLOW` | `10` / `10` | |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | `30000` | Applied per connection. |
+| `DATABASE_CONNECT_TIMEOUT_SECONDS` | `10` | Opening a connection (the readiness probe keeps its own shorter timeout). |
 | `DATABASE_APP_ROLE` | unset | Migrations only: role to grant least privilege to. |
 | `REDIS_URL` | `redis://localhost:6379/0` | `redis://`, `rediss://`, or `unix://`. Auth endpoints return `503` if it is down. |
 | `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` / `TEMPORAL_TASK_QUEUE` | unset / `default` / `nimbora` | Unset: detection answers `503`. |
@@ -96,6 +97,7 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `BUILD_TIMEOUT_SECONDS` / `BUILD_LOG_MAX_BYTES` / `BUILD_CONTEXT_MAX_BYTES` | 1800 / 5 MiB / 500 MiB | |
 | `BUILDS_PER_ORG_LIMIT` | `2` | Queued plus running builds per organization. |
 | `SECRETS_KEY` | unset | API and worker. 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts secret variables. Unset: plain variables only; setting secrets answers `503`. Back it up: without it stored secrets cannot be decrypted. |
+| `LOGS_MAX_BYTES` / `OBSERVABILITY_READS_PER_MINUTE` | 256 KiB / `30` | Per log read; reads of logs and metrics per user and organization. |
 | `CERTIFICATE_POLL_SECONDS` | `60` | Worker. How often it asks ACM whether a custom domain's certificate is issued. |
 | `DEPLOY_AGENT_URL` / `DEPLOY_AGENT_TOKEN` | unset | Worker → agent. Token ≥ 32 random characters, shared with the agent. Unset: deployments answer `503`. |
 | `APPS_DOMAIN` / `APPS_URL_SCHEME` / `APPS_URL_PORT` | `apps.localhost` / `http` / `8080` | Apps are at `<scheme>://<env>.<project>.<org>.<domain>:<port>`. |

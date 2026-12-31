@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ActionForm, Field, SelectField } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
@@ -120,6 +122,14 @@ export async function EnvironmentDeployments({
   return (
     <div className="space-y-3 text-sm">
       <AutoRefresh active={active} />
+      <p>
+        <Link
+          href={`/orgs/${org.slug}/projects/${projectSlug}/environments/${env.name}`}
+          className="underline"
+        >
+          Logs and metrics
+        </Link>
+      </p>
       {status.target === "site" && (
         <p className="text-muted-foreground">
           Hosted on AWS as a static site (S3 + CloudFront, HTTPS). Deploying uploads the release&apos;s

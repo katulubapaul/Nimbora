@@ -107,6 +107,28 @@ class AgentClient:
             ]
         )
 
+    async def logs(
+        self, *, org_id: uuid.UUID, environment_id: uuid.UUID, container: str, since: int,
+        tail: int,
+    ) -> list[dict[str, str]]:  # fmt: skip
+        data = await self._call(
+            "POST",
+            f"/v1/environments/{environment_id}/logs",
+            {"org_id": str(org_id), "container": container, "since": since, "tail": tail},
+        )
+        return list(data["lines"])
+
+    async def stats(
+        self, *, org_id: uuid.UUID, environment_id: uuid.UUID, container: str
+    ) -> dict[str, object] | None:
+        data = await self._call(
+            "POST",
+            f"/v1/environments/{environment_id}/stats",
+            {"org_id": str(org_id), "container": container},
+        )
+        usage: dict[str, object] | None = data.get("usage")
+        return usage
+
     async def remove(self, container: str) -> None:
         await self._call("DELETE", f"/v1/containers/{container}")
 

@@ -712,6 +712,49 @@ async def request_domain_plan(
     return target.kind, await _new_plan(db, ctx, stack, "apply", spec, meta=meta, temporal=temporal)
 
 
+@dataclass(frozen=True, slots=True)
+class ObservedTarget:
+    """Where an environment on AWS keeps its logs and metrics (Phase 5c)."""
+
+    kind: str  # "service" | "site"
+    connection: providers.InfraConnection
+    region: str
+    log_group: str | None = None
+    cluster_arn: str | None = None
+    service_name: str | None = None
+    target_group_arn: str | None = None
+    load_balancer_arn: str | None = None
+    distribution_id: str | None = None
+
+
+async def observed_target(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> ObservedTarget | None:
+    """None when the environment runs locally. ConflictError while its stack is not ready."""
+    for kind in ("service", "site"):
+        stack = await _env_stack(db, org_id, environment_id, kind)
+        if stack is None:
+            continue
+        out = stack.outputs or {}
+        if stack.status != "ready":
+            raise ConflictError("This environment's AWS resources are not ready yet.")
+        conn = await providers.connection_for_infra(db, org_id, stack.connection_id)
+        if kind == "site":
+            return ObservedTarget(
+                kind="site", connection=conn, region="us-east-1",
+                distribution_id=str(out.get("distribution_id") or "") or None,
+            )  # fmt: skip
+        return ObservedTarget(
+            kind="service", connection=conn, region=stack.region,
+            log_group=str(out.get("log_group") or "") or None,
+            cluster_arn=str(stack.spec.get("cluster_arn") or "") or None,
+            service_name=str(out.get("service_name") or "") or None,
+            target_group_arn=str(out.get("target_group_arn") or "") or None,
+            load_balancer_arn=str(stack.spec.get("load_balancer_arn") or "") or None,
+        )  # fmt: skip
+    return None
+
+
 async def plan_state(db: AsyncSession, org_id: uuid.UUID, plan_id: uuid.UUID) -> str | None:
     """A plan's status (for workflows waiting on it), or None if it is gone."""
     plan = (

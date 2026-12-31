@@ -368,3 +368,43 @@ async def test_undecryptable_secrets_fail_the_deployment_clearly(
     ).json()
     assert "different NIMBORA_SECRETS_KEY" in got["error"]
     assert d.docker.created_bodies == []
+
+
+async def test_logs_and_metrics_of_a_local_app(d: D) -> None:
+    env = "/orgs/acme/projects/web/environments/production"
+    none = (await d.api.get(f"{env}/logs", d.owner)).json()
+    assert (none["available"], none["reason"]) == (False, "Nothing is deployed here yet.")
+    b = await build(d, "logs")
+    dep = (await deploy(d, "production", build_id=b["id"])).json()
+    assert await d.wait(f"deploy-{dep['id']}") == "succeeded"
+    await d.via_proxy(HOST)
+
+    r = await d.api.get(f"{env}/logs", d.owner)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert (got["source"], got["available"]) == ("docker", True)
+    messages = [x["message"] for x in got["lines"]]
+    assert messages[0] == f"listening on :{APP_PORT}"
+    assert {x["stream"] for x in got["lines"]} == {"stdout", "stderr"}
+    found = (await d.api.get(f"{env}/logs", d.owner, params={"search": "WARNING"})).json()
+    assert [x["message"] for x in found["lines"]] == ["warning: running with defaults"]
+    few = (await d.api.get(f"{env}/logs", d.owner, params={"limit": 1})).json()
+    assert len(few["lines"]) == 1 and few["truncated"] is True  # noqa: PT018
+    bad = await d.api.get(f"{env}/logs", d.owner, params={"range": "5y"})
+    assert bad.status_code == 422
+    quoted = await d.api.get(f"{env}/logs", d.owner, params={"search": 'a"b'})
+    assert quoted.status_code == 422
+
+    m = (await d.api.get(f"{env}/metrics", d.owner)).json()
+    assert (m["source"], m["available"], m["series"]) == ("docker", True, [])
+    assert m["current"]["cpu_percent"] == 20.0
+    assert m["current"]["memory_limit_bytes"] == d.settings.app_memory_mb * 1024 * 1024
+
+    viewer = await d.api.add_member(d.owner, "acme", "viewer@example.com", "viewer")
+    assert (await d.api.get(f"{env}/logs", viewer)).status_code == 403  # logs: developers and up
+    assert (await d.api.get(f"{env}/metrics", viewer)).status_code == 200
+    stranger = await d.api.signup("stranger@example.com")
+    assert (await d.api.get(f"{env}/logs", stranger)).status_code == 404
+    # Results go through the artifact store and are removed after reading.
+    left = list((d.settings.artifacts_dir / "orgs").glob("*/observe/*"))
+    assert left == []
