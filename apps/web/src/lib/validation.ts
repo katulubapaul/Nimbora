@@ -182,7 +182,7 @@ export const domainAdd = z.object({
 const label = z.string().trim().min(1, "Enter a name.").max(100);
 export const ruleCreate = z.object({
   name: label,
-  metric: z.enum(["down", "cpu", "memory", "errors_5xx", "latency"]),
+  metric: z.enum(["down", "cpu", "memory", "errors_5xx", "latency", "cost", "vulnerabilities"]),
   threshold: z.coerce.number().min(0, "Use 0 or more.").max(1e9),
   duration_minutes: z.coerce.number().int().min(1, "At least 1 minute.").max(60, "At most 60 minutes."),
   channel_ids: z.array(z.string().regex(/^[0-9a-f-]{36}$/)).max(10),

@@ -134,6 +134,16 @@ async def live_container(
     return rt.container
 
 
+async def live_build_id(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> uuid.UUID | None:
+    rt = await db.get(EnvironmentRuntime, environment_id)
+    if rt is None or rt.org_id != org_id or rt.live_release_id is None:
+        return None
+    release = await db.get(Release, rt.live_release_id)
+    return release.build_id if release else None
+
+
 async def has_live_release(db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID) -> bool:
     rt = await db.get(EnvironmentRuntime, environment_id)
     return rt is not None and rt.org_id == org_id and rt.live_release_id is not None

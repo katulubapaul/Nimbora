@@ -806,3 +806,13 @@ export async function setBlockCritical(
   refresh(org);
   return success(block ? "Releases with critical vulnerabilities are now refused." : "No longer blocking.");
 }
+
+// --- costs (Phase 5f) ---------------------------------------------------------------------------------
+
+export async function refreshCosts(org: string, connection: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.request("POST", `${orgPath(org)}/cloud/connections/${seg(connection)}/cost-refreshes`, z.object({ status: z.string() }));
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Reading costs from AWS. Reload in a minute.");
+}

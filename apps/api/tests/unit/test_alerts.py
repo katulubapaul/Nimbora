@@ -59,7 +59,7 @@ def test_aggregated_values_fire_at_once_and_missing_data_changes_nothing() -> No
 
 
 def test_targets_and_descriptions() -> None:
-    assert SUPPORTED["site"] == ("errors_5xx",)
+    assert SUPPORTED["site"] == ("errors_5xx", "cost", "vulnerabilities")
     assert "latency" not in SUPPORTED["local"]
     assert describe("down", 0, 3, "service") == "App is down (no healthy targets) for 3 min"
     assert (

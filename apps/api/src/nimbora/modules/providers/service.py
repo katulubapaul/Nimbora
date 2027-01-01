@@ -63,6 +63,7 @@ class InfraConnection:
     app_secrets_ready: bool = False  # template 5a+: secret variables on ECS
     domains_ready: bool = False  # template 5b+: ACM certificates for custom domains
     metrics_ready: bool = False  # template 5c+: CloudWatch metrics for environment pages
+    costs_ready: bool = False  # template 5f+: Cost Explorer
 
 
 async def connection_for_infra(
@@ -102,6 +103,7 @@ async def connection_for_infra(
         app_secrets_ready=templates.supports_app_secrets(c.template_version),
         domains_ready=templates.supports_domains(c.template_version),
         metrics_ready=templates.supports_metrics(c.template_version),
+        costs_ready=templates.supports_costs(c.template_version),
     )  # fmt: skip
 
 

@@ -31,12 +31,14 @@ from nimbora.modules.alerts.workflow_types import (
     EventRef,
     TestOutcome,
 )
+from nimbora.modules.costs import service as costs
 from nimbora.modules.deployments import service as deployments
 from nimbora.modules.deployments.agent_client import AgentClient, AgentError
 from nimbora.modules.infra import service as infra
 from nimbora.modules.orgs import service as orgs
 from nimbora.modules.projects import service as projects
 from nimbora.modules.providers.aws import cloudwatch, sts
+from nimbora.modules.scans import service as scans
 from nimbora.modules.variables import service as keys
 
 _log = get_logger("nimbora.alerts")
@@ -123,6 +125,16 @@ class AlertActivities:
             out[rule.id] = value
         return out
 
+    async def _critical(self, db: AsyncSession, org: uuid.UUID, env: uuid.UUID) -> float | None:
+        """Critical findings in the live release's latest finished scan, or None."""
+        build_id = await deployments.live_build_id(db, org, env)
+        if build_id is None:
+            return None
+        scan = await scans.latest(db, org, build_id=build_id)
+        if scan is None or scan.status != "succeeded":
+            return None
+        return float(scan.critical)
+
     # --- activities -------------------------------------------------------------------------
 
     @activity.defn(name=ACT_TARGETS)
@@ -188,33 +200,47 @@ class AlertActivities:
                 if r not in measurable:
                     r.last_error = "This environment cannot measure this metric any more."
             if not deployed:
-                problem = "Nothing is deployed yet."
+                problem = "Nothing is deployed yet."  # cost rules are checked anyway
             values: dict[uuid.UUID, float | None] = {}
-            if problem is None and measurable:
+            problems: dict[uuid.UUID, str] = {}
+            # Cost and vulnerabilities come from Nimbora's own records (Phase 5f).
+            recorded = [r for r in measurable if r.metric in alert_rules.RECORDED]
+            probed = [r for r in measurable if r.metric not in alert_rules.RECORDED]
+            for r in recorded:
+                if r.metric == "cost":
+                    values[r.id] = await costs.month_to_date(db, org, env)
+                elif not deployed:
+                    problems[r.id] = "Nothing is deployed yet."
+                else:
+                    values[r.id] = await self._critical(db, org, env)
+            if problem is None and probed:
                 try:
                     if kind == "local":
                         by_metric = await self._local(
-                            org, env, container, {r.metric for r in measurable}
+                            org, env, container, {r.metric for r in probed}
                         )
-                        values = {r.id: by_metric.get(r.metric) for r in measurable}
+                        values |= {r.id: by_metric.get(r.metric) for r in probed}
                     elif target is not None:
-                        values = await self._aws(target, measurable)
+                        values |= await self._aws(target, probed)
                 except _UnmeasuredError as exc:
                     problem = str(exc)
+            for r in probed:
+                if problem is not None:
+                    problems[r.id] = problem
             slack = timedelta(seconds=self.runtime.settings.alert_check_interval_minutes * 30)
             names = await projects.environment_names(db, org, env)
             where = "/".join(names) if names else "an environment"
             created: list[str] = []
             for r in measurable:
-                if problem is not None:
-                    r.last_error = problem[:500]
+                if r.id in problems:
+                    r.last_error = problems[r.id][:500]
                     continue
                 value = values.get(r.id)
                 r.last_value, r.last_error = value, None
                 decision = alert_rules.decide(
                     metric=r.metric, value=value, threshold=r.threshold,
                     minutes=r.duration_minutes, state=r.state, breach_since=r.breach_since,
-                    now=now, aggregated=kind != "local",
+                    now=now, aggregated=kind != "local" or r.metric in alert_rules.RECORDED,
                     slack=slack,
                 )  # fmt: skip
                 r.state, r.breach_since = decision.state, decision.breach_since
@@ -222,6 +248,8 @@ class AlertActivities:
                     continue
                 what = alert_rules.describe(r.metric, r.threshold, r.duration_minutes, kind)
                 shown = "" if value is None or r.metric == "down" else f" (now {value:g})"
+                if r.metric == "cost" and value is not None:
+                    shown = f" (now {value:.2f})"
                 verb = "Firing" if decision.transition == "firing" else "Resolved"
                 event = AlertEvent(
                     org_id=org, environment_id=env, rule_id=r.id, rule_name=r.name,

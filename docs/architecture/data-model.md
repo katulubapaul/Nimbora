@@ -199,7 +199,13 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   `trigger` (`build`/`manual`/`schedule`), `status`, counts per severity, `findings` (jsonb, at
   most 500), `findings_total`, `scanner_version`, `db_updated_at`, `error`, timestamps.
   `environments.block_critical` (migration `0014`).
-- `budgets`, `cost_snapshots` (planned).
+- `cost_entries` (implemented, migration `0015`, RLS): `connection_id`, `day`, `stack_key`
+  (stack ID or `-` for untagged cost), `stack_kind`, `environment_id` (SET NULL), `amount`,
+  `currency`, `estimated`; unique per connection, day, and stack. Replaced for the last two
+  months on each read.
+- `cost_syncs` (implemented, migration `0015`, RLS): per connection `status`, `refreshed_at`,
+  `tag_status` (`active`/`inactive`/`unknown`), `error`.
+- Budgets are alert rules with the metric `cost` (migration `0015` widens the check).
 
 ## Phase 6 tables
 

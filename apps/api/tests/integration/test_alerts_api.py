@@ -97,10 +97,12 @@ async def test_rules_follow_what_the_target_can_measure(a: tuple[Api, str]) -> N
     cid = hook["channel"]["id"]
     got = (await api.get(ALERTS, owner)).json()
     assert (got["target"], got["metrics"], got["checks_enabled"]) == (
-        "local", ["down", "cpu", "memory"], True,
+        "local", ["down", "cpu", "memory", "vulnerabilities"], True,
     )  # fmt: skip
     r = await api.post(ALERTS, owner, json={"name": "Slow", "metric": "latency", "threshold": 1})
     assert r.status_code == 409  # not measurable for local deployments
+    r = await api.post(ALERTS, owner, json={"name": "Budget", "metric": "cost", "threshold": 50})
+    assert r.status_code == 409  # local deployments have no cloud cost
     r = await api.post(
         ALERTS, owner,
         json={"name": "Busy", "metric": "cpu", "threshold": 80, "duration_minutes": 5,

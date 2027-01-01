@@ -755,6 +755,28 @@ async def observed_target(
     return None
 
 
+async def stack_index(
+    db: AsyncSession, org_id: uuid.UUID, connection_id: uuid.UUID
+) -> dict[str, tuple[str, uuid.UUID | None, str]]:
+    """Stack ID hex (the nimbora-stack tag) -> (kind, environment ID, name), destroyed ones too:
+    they may still have costs from earlier in the month."""
+    rows = (
+        await db.execute(
+            select(InfraStack).where(
+                InfraStack.org_id == org_id, InfraStack.connection_id == connection_id
+            )
+        )
+    ).scalars()
+    return {s.id.hex: (s.kind, s.environment_id, stack_name(s)) for s in rows}
+
+
+async def connections_with_stacks(db: AsyncSession, org_id: uuid.UUID) -> list[uuid.UUID]:
+    rows = await db.execute(
+        select(InfraStack.connection_id).where(InfraStack.org_id == org_id).distinct()
+    )
+    return list(rows.scalars())
+
+
 async def plan_state(db: AsyncSession, org_id: uuid.UUID, plan_id: uuid.UUID) -> str | None:
     """A plan's status (for workflows waiting on it), or None if it is gone."""
     plan = (

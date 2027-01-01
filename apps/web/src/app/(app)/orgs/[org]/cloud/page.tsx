@@ -9,6 +9,7 @@ import { cloudStatusSchema, connectionSchema, pageSchema } from "@/lib/api/schem
 import { requireOrg, requireUser, unwrap } from "@/lib/api/server";
 
 import { createConnection } from "../actions";
+import { CostsSection } from "./costs-section";
 import { connectionStatusLabel, connectionStatusVariant } from "./status";
 
 export const metadata: Metadata = { title: "Cloud" };
@@ -33,7 +34,7 @@ export default async function CloudPage({ params }: PageProps<"/orgs/[org]/cloud
           Nimbora works in your AWS account through an IAM role you create. It never asks for
           access keys: each time it needs to act, it requests short-lived credentials for that
           role, and the role only works for Nimbora when it presents this connection&apos;s
-          external ID. Deploying to AWS arrives in the next Phase 4 increments.
+          external ID. Open an account to plan networks; environments then run on AWS from their project page.
         </p>
         {!status.aws_enabled && <p className="text-sm text-muted-foreground">{status.reason}</p>}
         {connections.items.length > 0 ? (
@@ -59,6 +60,8 @@ export default async function CloudPage({ params }: PageProps<"/orgs/[org]/cloud
           <p className="text-sm text-muted-foreground">No AWS accounts connected yet.</p>
         )}
       </section>
+
+      <CostsSection api={api} org={org} />
 
       {canWrite && status.aws_enabled && (
         <Card className="max-w-md">

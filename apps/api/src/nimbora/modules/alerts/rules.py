@@ -9,10 +9,12 @@ MAX_RULES_PER_ENVIRONMENT = 20
 
 # Which metrics each target can measure: local Docker, ECS ("service"), static site ("site").
 SUPPORTED: dict[str, tuple[str, ...]] = {
-    "local": ("down", "cpu", "memory"),
-    "service": ("down", "cpu", "memory", "errors_5xx", "latency"),
-    "site": ("errors_5xx",),
+    "local": ("down", "cpu", "memory", "vulnerabilities"),
+    "service": ("down", "cpu", "memory", "errors_5xx", "latency", "cost", "vulnerabilities"),
+    "site": ("errors_5xx", "cost", "vulnerabilities"),
 }
+# Evaluated from Nimbora's own records (costs read from AWS, image scans), not measured live.
+RECORDED = ("cost", "vulnerabilities")
 
 LABELS = {
     "down": "App is down",
@@ -20,6 +22,8 @@ LABELS = {
     "memory": "Memory above",
     "errors_5xx": "Server errors above",
     "latency": "Response time above",
+    "cost": "Cost this month above",
+    "vulnerabilities": "Critical vulnerabilities in the live release above",
 }
 
 
@@ -30,6 +34,10 @@ def unit(metric: str, target: str) -> str:
         return "% of the app's allowance"
     if metric == "errors_5xx":
         return "% of requests" if target == "site" else "responses"
+    if metric == "cost":
+        return "in the account's currency"
+    if metric == "vulnerabilities":
+        return ""
     return "seconds"
 
 
@@ -37,6 +45,10 @@ def describe(metric: str, threshold: float, minutes: int, target: str) -> str:
     if metric == "down":
         what = "no healthy targets" if target == "service" else "the container is not running"
         return f"App is down ({what}) for {minutes} min"
+    if metric == "cost":
+        return f"Cost this month above {threshold:g} (in the account's currency)"
+    if metric == "vulnerabilities":
+        return f"More than {threshold:g} critical vulnerabilities in the live release"
     return f"{LABELS[metric]} {threshold:g} {unit(metric, target)} for {minutes} min"
 
 

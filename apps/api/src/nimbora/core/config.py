@@ -152,6 +152,8 @@ class Settings(BaseSettings):
     # Apps on ECS (Phase 4c, worker only).
     ecs_rollout_timeout_seconds: int = Field(default=1200, ge=60, le=3600)
     ecs_poll_seconds: float = Field(default=10.0, ge=0.1, le=60)
+    # Costs (Phase 5f): Cost Explorer reads per connection (0 turns the schedule off).
+    cost_refresh_interval_hours: int = Field(default=24, ge=0, le=24 * 7)
     # Image scanning (Phase 5e). Unset path: scanning is off. The database lives in the cache.
     trivy_path: str | None = None
     trivy_cache_dir: Path = Path("var/trivy")

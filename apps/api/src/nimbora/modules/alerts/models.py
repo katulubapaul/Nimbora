@@ -23,7 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from nimbora.core.db import Base, CreatedAtMixin, IdMixin, TimestampMixin
 
-METRICS = ("down", "cpu", "memory", "errors_5xx", "latency")
+METRICS = ("down", "cpu", "memory", "errors_5xx", "latency", "cost", "vulnerabilities")
 STATES = ("ok", "firing")
 
 
