@@ -166,6 +166,9 @@ async def test_build_from_upload(b: B, owner_db: asyncpg.Connection) -> None:
 
     done = await finish(b, build["id"])
     assert done["status"] == "succeeded", done
+    # The build workflow hands the image to the scanner (Phase 5e); scanning is off here.
+    scan = await b.temporal.get_workflow_handle(f"scan-{build['id']}").result()
+    assert scan == "skipped"
     assert re.fullmatch(r"sha256:[0-9a-f]{64}", done["image_digest"])
     assert done["started_at"]
     assert done["finished_at"]

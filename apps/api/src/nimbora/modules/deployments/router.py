@@ -112,6 +112,7 @@ async def approve(
         approve=True,
         temporal=runtime.temporal,
         meta=meta,
+        settings=runtime.settings,
     )
 
 

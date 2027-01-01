@@ -17,6 +17,7 @@ from nimbora.core.deps import set_tenant
 from nimbora.core.env_names import DATABASE_NAMES
 from nimbora.core.errors import NimboraError
 from nimbora.core.runtime import Runtime
+from nimbora.modules.builds.workflow_types import ScanRequest
 from nimbora.modules.deployments import aws_ecs, aws_images, aws_sites, service
 from nimbora.modules.deployments.agent_client import AgentClient, AgentError
 from nimbora.modules.deployments.models import Deployment, EnvironmentRuntime, Release
@@ -50,6 +51,7 @@ from nimbora.modules.projects import service as projects
 from nimbora.modules.providers.aws import app_secrets, sts
 from nimbora.modules.variables import runtime as variables
 
+ACT_LIVE_BUILDS = "deployments.live_builds"  # used by the scans module's rescan schedule
 FINAL = ("succeeded", "failed", "rejected", "canceled")
 
 
@@ -435,8 +437,26 @@ class DeploymentActivities:
         except AgentError as exc:
             raise agent_failure(exc) from exc
 
+    @activity.defn(name=ACT_LIVE_BUILDS)
+    async def live_builds(self) -> list[ScanRequest]:
+        """The builds behind every environment's live release (for daily rescans), by org."""
+        out: list[ScanRequest] = []
+        async with self.runtime.db.sessionmaker() as db:
+            for org_id in await orgs.all_org_ids(db):
+                await set_tenant(db, org_id)
+                rows = await db.execute(
+                    select(Release.build_id)
+                    .join(EnvironmentRuntime, EnvironmentRuntime.live_release_id == Release.id)
+                    .where(Release.org_id == org_id, Release.build_id.is_not(None))
+                    .distinct()
+                )
+                out += [ScanRequest(str(b), str(org_id), "schedule") for b in rows.scalars()]
+                await db.commit()
+        return out
+
     def all(self) -> list[object]:
         return [
+            self.live_builds,
             self.aws_deploy,
             self.aws_wait,
             self.site_publish,

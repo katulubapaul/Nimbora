@@ -152,6 +152,13 @@ class Settings(BaseSettings):
     # Apps on ECS (Phase 4c, worker only).
     ecs_rollout_timeout_seconds: int = Field(default=1200, ge=60, le=3600)
     ecs_poll_seconds: float = Field(default=10.0, ge=0.1, le=60)
+    # Image scanning (Phase 5e). Unset path: scanning is off. The database lives in the cache.
+    trivy_path: str | None = None
+    trivy_cache_dir: Path = Path("var/trivy")
+    trivy_timeout_seconds: int = Field(default=600, ge=60, le=3600)
+    trivy_skip_db_update: bool = False  # offline installs that update the database themselves
+    trivy_db_repository: str | None = None  # a mirror of ghcr.io/aquasecurity/trivy-db
+    image_rescan_interval_hours: int = Field(default=24, ge=0, le=24 * 7)
     # Alerts (Phase 5d). The worker checks every enabled rule this often (0 turns checks off).
     alert_check_interval_minutes: int = Field(default=1, ge=0, le=60)
     # Email notifications go through the operator's SMTP server. Unset host: email is off.
@@ -229,6 +236,8 @@ class Settings(BaseSettings):
         "smtp_from",
         "smtp_ca_bundle",
         "webhook_ca_bundle",
+        "trivy_path",
+        "trivy_db_repository",
         mode="before",
     )
     @classmethod

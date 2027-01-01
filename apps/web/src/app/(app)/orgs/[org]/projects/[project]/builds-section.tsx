@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ApiClient } from "@/lib/api/client";
 import { seg } from "@/lib/api/client";
-import { buildSchema, buildsStatusSchema, pageSchema, type Build, type Org } from "@/lib/api/schemas";
+import { ScanBadge } from "@/components/scan-badge";
+import { buildSchema, buildsStatusSchema, pageSchema, scansSchema, type Build, type Org } from "@/lib/api/schemas";
 import { unwrap } from "@/lib/api/server";
 
 import { startBuild } from "../../actions";
@@ -43,7 +44,13 @@ export async function BuildsSection({
       query: { limit: 8 },
     }),
   );
-  const active = builds.items.some((b) => b.status === "queued" || b.status === "running");
+  const scans = await api
+    .get(`/api/v1/orgs/${seg(org.slug)}/projects/${seg(projectSlug)}/scans`, scansSchema)
+    .then((r) => (r.ok ? r.data : { enabled: false, scans: [] }));
+  const scanOf = new Map(scans.scans.map((s) => [s.build_id, s]));
+  const active =
+    builds.items.some((b) => b.status === "queued" || b.status === "running") ||
+    scans.scans.some((s) => s.status === "queued" || s.status === "running");
   const canWrite = org.permissions.includes("project:write");
 
   return (
@@ -74,6 +81,7 @@ export async function BuildsSection({
                 >
                   <span className="flex items-center gap-2">
                     <Badge variant={buildStatusVariant[b.status]}>{b.status}</Badge>
+                    {b.status === "succeeded" && <ScanBadge scan={scanOf.get(b.id)} enabled={scans.enabled} />}
                     <span className="text-muted-foreground">
                       {b.trigger === "push" ? "push" : "manual"}
                       {b.commit_sha ? ` · ${b.commit_sha.slice(0, 7)}` : ""}

@@ -98,6 +98,9 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `BUILDS_PER_ORG_LIMIT` | `2` | Queued plus running builds per organization. |
 | `SECRETS_KEY` | unset | API and worker. 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts secret variables. Unset: plain variables only; setting secrets answers `503`. Back it up: without it stored secrets cannot be decrypted. |
 | `LOGS_MAX_BYTES` / `OBSERVABILITY_READS_PER_MINUTE` | 256 KiB / `30` | Per log read; reads of logs and metrics per user and organization. |
+| `TRIVY_PATH` / `TRIVY_CACHE_DIR` | unset (`/usr/local/bin/trivy` in the worker image) / `var/trivy` | Worker. Image scanning; unset path: off. The vulnerability database (about 1 GB) lives in the cache. |
+| `TRIVY_SKIP_DB_UPDATE` / `TRIVY_DB_REPOSITORY` / `TRIVY_TIMEOUT_SECONDS` | `false` / unset / `600` | Offline installs that update the database themselves; a mirror of the database. |
+| `IMAGE_RESCAN_INTERVAL_HOURS` | `24` | Worker. Rescans live releases (0 turns it off). |
 | `ALERT_CHECK_INTERVAL_MINUTES` | `1` | Worker. How often alert rules are evaluated (0 turns checks off). |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURITY` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | unset / `587` / `starttls` / unset | API and worker. Alert email; unset host or from: email channels are off. `SMTP_SECURITY=none` is refused in production. `SMTP_CA_BUNDLE` adds a CA. |
 | `WEBHOOK_ALLOW_PRIVATE_NETWORKS` / `WEBHOOK_CA_BUNDLE` | `false` / unset | Worker. Allow webhooks to private addresses and plain HTTP (self-hosted receivers only); extra CA for receivers. |

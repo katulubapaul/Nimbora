@@ -170,6 +170,7 @@ services:
       - artifacts:/app/var/artifacts
       - build-work:/app/var/build-work
       - infra-work:/app/var/infra # OpenTofu working dirs and unpacked providers
+      - trivy-cache:/app/var/trivy # Trivy's vulnerability database (about 1 GB, updated daily)
     # The only Nimbora service on the builder network (it sends build contexts to BuildKit) and
     # the only one that can reach the deploy agent.
     networks: [nimbora, builder, deploy]
@@ -349,3 +350,4 @@ volumes:
   caddy-config:
   caddy-data:
   infra-work:
+  trivy-cache:

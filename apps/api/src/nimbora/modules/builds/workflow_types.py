@@ -24,3 +24,14 @@ class BuildFailure:
     build_id: str
     org_id: str
     message: str
+
+
+SCAN_WORKFLOW = "ScanImage"  # Phase 5e: started after a successful build (module scans)
+
+
+@dataclass(frozen=True)
+class ScanRequest:
+    build_id: str
+    org_id: str
+    trigger: str = "build"  # build, manual, schedule
+    scan_id: str = ""  # set when the API already created the scan row

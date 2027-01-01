@@ -61,3 +61,5 @@ class Environment(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(40))
     kind: Mapped[str] = mapped_column(String(20))
     protected: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Phase 5e: refuse releases whose latest image scan found critical vulnerabilities.
+    block_critical: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

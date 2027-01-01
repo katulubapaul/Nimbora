@@ -26,6 +26,21 @@ COPY src/nimbora/modules/infra/tofu_modules /modules
 # `providers mirror` checks each package against the module's lock file hashes.
 RUN cd /modules/aws_network && /tofu/tofu providers mirror -platform="linux_${TARGETARCH}" /mirror
 
+# Trivy for image vulnerability scans (Phase 5e), verified by checksum. Its vulnerability
+# database is downloaded at run time into the worker's cache volume.
+FROM debian:trixie-slim AS trivy
+ARG TRIVY_VERSION=0.77.0
+ARG TARGETARCH=amd64
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /trivy
+RUN set -e; case "${TARGETARCH}" in amd64) A=64bit ;; arm64) A=ARM64 ;; *) exit 1 ;; esac; \
+    F="trivy_${TRIVY_VERSION}_Linux-${A}.tar.gz"; \
+    curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${F}"; \
+    curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt"; \
+    grep " ${F}$" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum -c -; \
+    tar -xzf "${F}" trivy
+
 # Runtime stage: no build tools, non-root user.
 # Must match the Python version of the build stage: the virtualenv is copied as-is.
 FROM python:3.13-slim-trixie AS runtime
@@ -51,15 +66,17 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
 CMD ["uvicorn", "nimbora.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", \
      "--no-access-log", "--proxy-headers"]
 
-# Worker: the runtime plus OpenTofu and the provider mirror (about 170 MB). The API image (the
+# Worker: the runtime plus OpenTofu, the provider mirror, and Trivy (about 230 MB). The API image (the
 # default target below) does not include them: the API never runs OpenTofu.
 FROM runtime AS worker
 USER root
 COPY --from=tofu /tofu/tofu /usr/local/bin/tofu
 COPY --from=tofu /mirror /opt/nimbora/tofu-mirror
-RUN mkdir -p /app/var/infra && chown nimbora:nimbora /app/var/infra
+COPY --from=trivy /trivy/trivy /usr/local/bin/trivy
+RUN mkdir -p /app/var/infra /app/var/trivy && chown nimbora:nimbora /app/var/infra /app/var/trivy
 ENV NIMBORA_TOFU_PATH=/usr/local/bin/tofu NIMBORA_TOFU_MIRROR_DIR=/opt/nimbora/tofu-mirror \
-    NIMBORA_INFRA_WORK_DIR=/app/var/infra/work NIMBORA_TOFU_PLUGIN_CACHE_DIR=/app/var/infra/plugin-cache
+    NIMBORA_INFRA_WORK_DIR=/app/var/infra/work NIMBORA_TOFU_PLUGIN_CACHE_DIR=/app/var/infra/plugin-cache \
+    NIMBORA_TRIVY_PATH=/usr/local/bin/trivy NIMBORA_TRIVY_CACHE_DIR=/app/var/trivy
 USER 10001:10001
 HEALTHCHECK NONE
 CMD ["python", "-m", "nimbora.worker"]

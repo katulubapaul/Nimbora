@@ -57,6 +57,8 @@ from nimbora.modules.observe.activities import ObserveActivities
 from nimbora.modules.observe.workflows import ReadObservationsWorkflow
 from nimbora.modules.providers.activities import ProviderActivities
 from nimbora.modules.providers.workflows import VerifyConnectionWorkflow
+from nimbora.modules.scans.activities import ScanActivities
+from nimbora.modules.scans.workflows import RescanLiveImagesWorkflow, ScanImageWorkflow
 
 WORKFLOWS = [
     DetectApplicationWorkflow,
@@ -75,9 +77,36 @@ WORKFLOWS = [
     CheckAllAlertsWorkflow,
     DeliverAlertWorkflow,
     TestChannelWorkflow,
+    ScanImageWorkflow,
+    RescanLiveImagesWorkflow,
 ]
 DRIFT_SCHEDULE_ID = "nimbora-drift-checks"
 ALERT_SCHEDULE_ID = "nimbora-alert-checks"
+RESCAN_SCHEDULE_ID = "nimbora-image-rescans"
+
+
+async def ensure_rescan_schedule(client: Client, settings: Settings) -> None:
+    """Rescan live releases periodically (off when scanning is off or the interval is 0)."""
+    handle = client.get_schedule_handle(RESCAN_SCHEDULE_ID)
+    if settings.image_rescan_interval_hours <= 0 or not settings.trivy_path:
+        with contextlib.suppress(RPCError):
+            await handle.delete()
+        return
+    schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            "RescanLiveImages", id="rescan-live", task_queue=settings.temporal_task_queue
+        ),
+        spec=ScheduleSpec(
+            intervals=[
+                ScheduleIntervalSpec(every=timedelta(hours=settings.image_rescan_interval_hours))
+            ]
+        ),
+        policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+    )
+    try:
+        await client.create_schedule(RESCAN_SCHEDULE_ID, schedule)
+    except ScheduleAlreadyRunningError:
+        await handle.update(lambda _: ScheduleUpdate(schedule=schedule))
 
 
 async def ensure_alert_schedule(client: Client, settings: Settings) -> None:
@@ -138,6 +167,7 @@ def build_worker(client: Client, runtime: Runtime) -> Worker:
         *DomainActivities(runtime).all(),
         *ObserveActivities(runtime).all(),
         *AlertActivities(runtime).all(),
+        *ScanActivities(runtime).all(),
     ]
     return Worker(
         client,
@@ -159,6 +189,7 @@ async def main() -> None:
     worker = build_worker(client, runtime)
     await ensure_drift_schedule(client, settings)
     await ensure_alert_schedule(client, settings)
+    await ensure_rescan_schedule(client, settings)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

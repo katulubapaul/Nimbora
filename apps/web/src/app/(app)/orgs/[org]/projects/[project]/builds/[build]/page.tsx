@@ -6,10 +6,10 @@ import { ActionForm } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { seg } from "@/lib/api/client";
-import { buildLogSchema, buildSchema } from "@/lib/api/schemas";
+import { buildLogSchema, buildSchema, scanSchema, scansSchema } from "@/lib/api/schemas";
 import { requireOrg, requireUser, unwrap } from "@/lib/api/server";
 
-import { cancelBuild } from "../../../../actions";
+import { cancelBuild, rescanBuild } from "../../../../actions";
 import { buildStatusVariant, duration } from "../../builds-section";
 
 export const metadata: Metadata = { title: "Build" };
@@ -31,8 +31,16 @@ export default async function BuildPage({ params }: PageProps<"/orgs/[org]/proje
     offset = page.next_offset;
   }
 
-  const active = build.status === "queued" || build.status === "running";
+  const projectBase = `/api/v1/orgs/${seg(org.slug)}/projects/${seg(project)}`;
+  const [scanning, scanResult] = await Promise.all([
+    api.get(`${projectBase}/scans`, scansSchema).then((r) => r.ok && r.data.enabled),
+    api.get(`${base}/scan`, scanSchema),
+  ]);
+  const scan = scanResult.ok ? scanResult.data : null;
+  const scanActive = scan?.status === "queued" || scan?.status === "running";
+  const active = build.status === "queued" || build.status === "running" || scanActive;
   const canWrite = org.permissions.includes("project:write");
+  const canScan = org.permissions.includes("deployment:write");
 
   return (
     <div className="space-y-6">
@@ -81,6 +89,81 @@ export default async function BuildPage({ params }: PageProps<"/orgs/[org]/proje
           )}
         </CardContent>
       </Card>
+      {build.status === "succeeded" && (
+        <section aria-labelledby="scan-heading" className="space-y-2">
+          <h2 id="scan-heading" className="font-heading text-lg font-semibold">
+            Vulnerabilities
+          </h2>
+          {!scanning ? (
+            <p className="text-sm text-muted-foreground">Image scanning is off on this instance (NIMBORA_TRIVY_PATH).</p>
+          ) : !scan ? (
+            <p className="text-sm text-muted-foreground">Not scanned yet.</p>
+          ) : scanActive ? (
+            <p className="text-sm text-muted-foreground">Scanning the image…</p>
+          ) : scan.status === "failed" ? (
+            <p className="text-sm text-destructive" role="alert">
+              The scan failed: {scan.error}
+            </p>
+          ) : (
+            <div className="space-y-2 text-sm">
+              <p>
+                <span className={scan.critical ? "font-medium text-destructive" : ""}>{scan.critical} critical</span>,{" "}
+                {scan.high} high, {scan.medium} medium, {scan.low} low
+                {scan.unknown ? `, ${scan.unknown} unknown` : ""}.{" "}
+                <span className="text-muted-foreground">
+                  Scanned {scan.finished_at?.replace("T", " ").slice(0, 16)} UTC with Trivy {scan.scanner_version ?? ""}
+                  {scan.db_updated_at ? ` (database from ${scan.db_updated_at.slice(0, 10)})` : ""}.
+                </span>
+              </p>
+              {scan.findings.length > 0 && (
+                <div className="max-h-[28rem] overflow-auto rounded-xl border">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 bg-muted text-muted-foreground">
+                      <tr>
+                        <th className="p-2 font-medium">Severity</th>
+                        <th className="p-2 font-medium">Vulnerability</th>
+                        <th className="p-2 font-medium">Package</th>
+                        <th className="p-2 font-medium">Installed</th>
+                        <th className="p-2 font-medium">Fixed in</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {scan.findings.map((f) => (
+                        <tr key={`${f.id}-${f.package}-${f.installed}`} className="align-top">
+                          <td className="p-2">
+                            <Badge variant={f.severity === "critical" ? "destructive" : "outline"}>{f.severity}</Badge>
+                          </td>
+                          <td className="p-2">
+                            {f.url?.startsWith("https://") ? (
+                              <a href={f.url} target="_blank" rel="noreferrer" className="font-mono underline">
+                                {f.id}
+                              </a>
+                            ) : (
+                              <span className="font-mono">{f.id}</span>
+                            )}
+                            {f.title && <p className="text-muted-foreground">{f.title}</p>}
+                          </td>
+                          <td className="p-2 font-mono">{f.package}</td>
+                          <td className="p-2 font-mono">{f.installed}</td>
+                          <td className="p-2 font-mono">{f.fixed ?? "no fix yet"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {scan.findings_total > scan.findings.length && (
+                <p className="text-xs text-muted-foreground">
+                  Showing the {scan.findings.length} most severe of {scan.findings_total}.
+                </p>
+              )}
+            </div>
+          )}
+          {scanning && canScan && !scanActive && (
+            <ActionForm inline variant="outline" action={rescanBuild.bind(null, org.slug, project, build.id)} submitLabel={scan ? "Scan again" : "Scan now"} />
+          )}
+        </section>
+      )}
       <section aria-labelledby="log-heading" className="space-y-2">
         <h2 id="log-heading" className="font-heading text-lg font-semibold">
           Log

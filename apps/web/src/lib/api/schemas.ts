@@ -150,6 +150,7 @@ export const environmentSchema = z.object({
   name: z.string(),
   kind: z.enum(environmentKinds),
   protected: z.boolean(),
+  block_critical: z.boolean().default(false),
   created_at: timestamp,
   updated_at: timestamp,
 });
@@ -616,3 +617,40 @@ export const alertsSchema = z.object({
 export const testResultSchema = z.object({ ok: z.boolean(), error: z.string().nullable() });
 export type Channel = z.infer<typeof channelSchema>;
 export type Alerts = z.infer<typeof alertsSchema>;
+
+// --- image scans (Phase 5e) ---
+const severity = z.enum(["critical", "high", "medium", "low", "unknown"]);
+export const scanSummarySchema = z.object({
+  id: z.string(),
+  build_id: z.string(),
+  image_digest: z.string(),
+  trigger: z.string(),
+  status: z.enum(["queued", "running", "succeeded", "failed"]),
+  critical: z.number(),
+  high: z.number(),
+  medium: z.number(),
+  low: z.number(),
+  unknown: z.number(),
+  error: z.string().nullable(),
+  created_at: timestamp,
+  finished_at: timestamp.nullable(),
+});
+export const scanSchema = scanSummarySchema.extend({
+  findings: z.array(
+    z.object({
+      id: z.string(),
+      package: z.string(),
+      installed: z.string(),
+      fixed: z.string().nullable(),
+      severity,
+      title: z.string().nullable(),
+      url: z.string().nullable(),
+      target: z.string(),
+    }),
+  ),
+  findings_total: z.number(),
+  scanner_version: z.string().nullable(),
+  db_updated_at: timestamp.nullable(),
+});
+export const scansSchema = z.object({ enabled: z.boolean(), scans: z.array(scanSummarySchema) });
+export type ScanSummary = z.infer<typeof scanSummarySchema>;
