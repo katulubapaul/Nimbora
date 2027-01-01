@@ -2,6 +2,7 @@
 
 from nimbora.core.db import Base
 from nimbora.modules.alerts import models as alerts_models
+from nimbora.modules.assistant import models as assistant_models
 from nimbora.modules.audit import models as audit_models
 from nimbora.modules.builds import models as builds_models
 from nimbora.modules.costs import models as costs_models
@@ -20,6 +21,7 @@ from nimbora.modules.variables import models as variables_models
 __all__ = [
     "Base",
     "alerts_models",
+    "assistant_models",
     "audit_models",
     "builds_models",
     "costs_models",

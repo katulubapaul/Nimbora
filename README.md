@@ -36,7 +36,8 @@ See the [roadmap](docs/roadmap.md).
 | AWS: account connections, approved OpenTofu plans for networks, apps on ECS Fargate, PostgreSQL on RDS, static sites on S3 + CloudFront, drift reports (tested against AWS emulators, not real AWS yet) | |
 | Append-only audit log, Postgres row-level security, auth rate limits | |
 | AWS costs per environment (Cost Explorer) and budget alerts | Cost recommendations |
-| Simple and Advanced Mode UI, system status page | AI agents (Phase 6), Azure/GCP, CLI (Phase 7) |
+| Simple and Advanced Mode UI, system status page | AI agents that propose changes (Phase 6), Azure/GCP, CLI (Phase 7) |
+| AI explanations of failed builds and deployments (opt-in; Bedrock or any OpenAI-compatible endpoint) | |
 
 ## Quick start
 

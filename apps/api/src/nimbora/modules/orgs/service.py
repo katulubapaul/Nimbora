@@ -50,6 +50,7 @@ def _org_out(org: Organization, role: Role, permissions: frozenset[Permission]) 
         name=org.name,
         role=role,
         permissions=sorted(permissions),
+        ai_enabled=org.ai_enabled,
         created_at=org.created_at,
     )
 
@@ -144,17 +145,30 @@ async def get_org(db: AsyncSession, ctx: OrgContext) -> OrgOut:
     return org_out_for(ctx, org)
 
 
-async def update_org(db: AsyncSession, ctx: OrgContext, *, name: str, meta: RequestMeta) -> OrgOut:
+async def update_org(
+    db: AsyncSession, ctx: OrgContext, *, name: str | None, meta: RequestMeta,
+    ai_enabled: bool | None = None,
+) -> OrgOut:  # fmt: skip
     org = await db.get(Organization, ctx.org_id)
     if org is None:  # pragma: no cover
         raise NotFoundError("Organization not found.")
-    if name != org.name:
-        org.name = name
+    changed: dict[str, object] = {}
+    if name is not None and name != org.name:
+        org.name, changed["name"] = name, True
+    if ai_enabled is not None and ai_enabled != org.ai_enabled:
+        org.ai_enabled, changed["ai_enabled"] = ai_enabled, ai_enabled
+    if changed:
         audit.record(
             db, meta=meta, actor=ctx.principal.actor(), action="org.update", org_id=ctx.org_id,
-            target_type="organization", target_id=ctx.org_id, metadata={"fields": ["name"]},
+            target_type="organization", target_id=ctx.org_id,
+            metadata={"fields": sorted(changed), "ai_enabled": changed.get("ai_enabled")},
         )  # fmt: skip
     return org_out_for(ctx, org)
+
+
+async def ai_enabled(db: AsyncSession, org_id: uuid.UUID) -> bool:
+    org = await db.get(Organization, org_id)
+    return bool(org and org.ai_enabled)
 
 
 # --- members -----------------------------------------------------------------------------

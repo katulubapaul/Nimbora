@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AutoRefresh } from "@/components/auto-refresh";
+import { ExplainSection } from "@/components/explain-section";
 import { ActionForm } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -78,6 +79,9 @@ export default async function BuildPage({ params }: PageProps<"/orgs/[org]/proje
             <p role="alert" className="text-destructive">
               {build.error}
             </p>
+          )}
+          {build.status === "failed" && (
+            <ExplainSection api={api} org={org} project={project} target="builds" id={build.id} />
           )}
           {active && canWrite && (
             <ActionForm

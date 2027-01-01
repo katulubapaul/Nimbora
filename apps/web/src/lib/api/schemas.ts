@@ -92,6 +92,7 @@ export const orgSchema = z.object({
   name: z.string(),
   role: roleSchema,
   permissions: z.array(permissionSchema),
+  ai_enabled: z.boolean().default(false),
   created_at: timestamp,
 });
 
@@ -686,4 +687,28 @@ export const environmentCostsSchema = z.object({
   daily: z.array(z.tuple([z.string(), z.number()])),
   estimated: z.boolean(),
   refreshed_at: timestamp.nullable(),
+});
+
+// --- AI assistant (Phase 6a) ---
+export const assistantStatusSchema = z.object({
+  available: z.boolean(),
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+export const explanationSchema = z.object({
+  id: z.string(),
+  target_type: z.enum(["build", "deployment"]),
+  target_id: z.string(),
+  status: z.enum(["queued", "running", "succeeded", "failed"]),
+  content: z.string().nullable(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  input_chars: z.number(),
+  redactions: z.number(),
+  error: z.string().nullable(),
+  created_at: timestamp,
+  finished_at: timestamp.nullable(),
 });

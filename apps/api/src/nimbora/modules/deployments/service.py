@@ -134,6 +134,24 @@ async def live_container(
     return rt.container
 
 
+async def failure_context(
+    db: AsyncSession, org_id: uuid.UUID, deployment_id: uuid.UUID
+) -> tuple[uuid.UUID, uuid.UUID, str, str, uuid.UUID | None] | None:
+    """(project ID, environment ID, status, error, build ID) of a deployment."""
+    d = (
+        await db.execute(
+            select(Deployment).where(Deployment.org_id == org_id, Deployment.id == deployment_id)
+        )
+    ).scalar_one_or_none()
+    if d is None:
+        return None
+    release = await db.get(Release, d.release_id)
+    return (
+        d.project_id, d.environment_id, d.status, d.error or "",
+        release.build_id if release else None,
+    )  # fmt: skip
+
+
 async def live_build_id(
     db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
 ) -> uuid.UUID | None:
