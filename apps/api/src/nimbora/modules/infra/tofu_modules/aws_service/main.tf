@@ -107,6 +107,8 @@ resource "aws_ecs_service" "app" {
   task_definition                    = aws_ecs_task_definition.placeholder.arn
   desired_count                      = 0
   launch_type                        = "FARGATE"
+  enable_ecs_managed_tags            = true
+  propagate_tags                     = "SERVICE" # tasks carry nimbora-stack: their cost is attributed
   health_check_grace_period_seconds  = 60
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200

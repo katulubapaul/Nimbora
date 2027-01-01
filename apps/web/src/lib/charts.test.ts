@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatBytes, formatValue, sparkline } from "./charts";
+import { formatBytes, formatMoney, formatValue, sparkline } from "./charts";
 
 describe("sparkline", () => {
   it("draws nothing without data and a flat line for one point", () => {
@@ -25,5 +25,21 @@ describe("formatting", () => {
     expect(formatValue(12.345, "Percent")).toBe("12.3 %");
     expect(formatValue(0.0421, "Seconds")).toBe("42 ms");
     expect(formatValue(3, "Count")).toBe("3");
+  });
+});
+
+describe("formatMoney", () => {
+  it("uses the currency and survives unknown codes", () => {
+    expect(formatMoney(12.5, "USD")).toBe("$12.50");
+    expect(formatMoney(3, "EUR")).toBe("€3.00");
+    expect(formatMoney(3, "??")).toBe("3.00 ??");
+  });
+});
+
+describe("formatMoney", () => {
+  it("uses the currency and survives unknown codes", () => {
+    expect(formatMoney(12.5, "USD")).toBe("$12.50");
+    expect(formatMoney(3, "EUR")).toBe("€3.00");
+    expect(formatMoney(3, "??")).toBe("3.00 ??");
   });
 });

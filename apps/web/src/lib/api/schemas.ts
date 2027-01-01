@@ -563,7 +563,7 @@ export type Logs = z.infer<typeof logsSchema>;
 export type Metrics = z.infer<typeof metricsSchema>;
 
 // --- alerts (Phase 5d) ---
-export const alertMetrics = ["down", "cpu", "memory", "errors_5xx", "latency"] as const;
+export const alertMetrics = ["down", "cpu", "memory", "errors_5xx", "latency", "cost", "vulnerabilities"] as const;
 export const channelSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -654,3 +654,36 @@ export const scanSchema = scanSummarySchema.extend({
 });
 export const scansSchema = z.object({ enabled: z.boolean(), scans: z.array(scanSummarySchema) });
 export type ScanSummary = z.infer<typeof scanSummarySchema>;
+
+// --- costs (Phase 5f) ---
+const periodCost = { month_to_date: z.number(), previous_month: z.number() };
+export const costsSchema = z.object({
+  month: z.string(),
+  connections: z.array(
+    z.object({
+      connection_id: z.string(),
+      name: z.string(),
+      costs_ready: z.boolean(),
+      status: z.enum(["never", "running", "ok", "failed"]),
+      refreshed_at: timestamp.nullable(),
+      tag_status: z.enum(["active", "inactive", "unknown"]),
+      error: z.string().nullable(),
+      currency: z.string(),
+      ...periodCost,
+      environments: z.array(
+        z.object({ environment_id: z.string(), project: z.string().nullable(), environment: z.string().nullable(), ...periodCost }),
+      ),
+      shared: z.array(z.object({ name: z.string(), ...periodCost })),
+      unattributed_month_to_date: z.number(),
+    }),
+  ),
+});
+export const environmentCostsSchema = z.object({
+  available: z.boolean(),
+  reason: z.string().nullable(),
+  currency: z.string(),
+  ...periodCost,
+  daily: z.array(z.tuple([z.string(), z.number()])),
+  estimated: z.boolean(),
+  refreshed_at: timestamp.nullable(),
+});

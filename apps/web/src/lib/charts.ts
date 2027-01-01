@@ -31,3 +31,11 @@ export function formatValue(value: number, unit: string): string {
   if (unit === "Count") return Number.isInteger(value) ? String(value) : value.toFixed(1);
   return String(value);
 }
+
+export function formatMoney(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en", { style: "currency", currency }).format(amount);
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`;
+  }
+}

@@ -244,3 +244,31 @@ async def test_scanning_off(
         await api.create_org(owner, "acme")
         await api.post("/orgs/acme/projects", owner, json={"slug": "web", "name": "Web"})
         assert (await api.get(f"{PROJECT}/scans", owner)).json() == {"enabled": False, "scans": []}
+
+
+async def test_vulnerability_alert_on_the_live_release(s: S) -> None:
+    build = await s.build(vulnerable=True)
+    assert (await s.scan(build))["critical"] == 2
+    await s.db.execute(
+        "INSERT INTO releases (id, org_id, project_id, environment_id, version, build_id, "
+        "image_ref, image_digest, port) SELECT $1, org_id, project_id, "
+        "(SELECT id FROM environments LIMIT 1), 1, id, image_ref, image_digest, 8080 "
+        "FROM builds WHERE id = $2",
+        uuid.uuid4(), uuid.UUID(build),
+    )  # fmt: skip
+    await s.db.execute(
+        "INSERT INTO environment_runtime (environment_id, org_id, live_release_id) "
+        "SELECT environment_id, org_id, id FROM releases"
+    )
+    r = await s.api.post(
+        f"{ENV}/alerts", s.owner, json={"name": "CVEs", "metric": "vulnerabilities", "threshold": 0}
+    )
+    assert r.status_code == 201, r.text
+    fired = await s.temporal.execute_workflow(
+        "CheckAllAlerts", id=f"alerts-{uuid.uuid4().hex[:6]}", task_queue=s.task_queue
+    )
+    assert fired == 1
+    events = (await s.api.get(f"{ENV}/alerts", s.owner)).json()["events"]
+    assert events[0]["message"].startswith(
+        "Firing: CVEs on web/production: More than 0 critical vulnerabilities in the live release"
+    )

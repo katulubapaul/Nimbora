@@ -10,7 +10,7 @@ are updated. Status is updated in this file.
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
 | 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **Implemented** (`.kiro/specs/phase-4-aws`); Redis deferred |
-| 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · 5c: logs and metrics · 5d: alerts · 5e: image scanning · then cost | **In progress** (`.kiro/specs/phase-5-operate`) |
+| 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · 5c: logs and metrics · 5d: alerts · 5e: image scanning · 5f: costs and budgets | **In progress** (`.kiro/specs/phase-5-operate`) |
 | 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
 
@@ -107,7 +107,10 @@ Planned for the whole phase:
 - Metric history for local deployments; OpenTelemetry, Prometheus, Loki, Grafana for larger
   installs; more channels (PagerDuty, Teams).
 - Route 53 automation; custom domains for local Docker environments (Caddy, ACME).
-- Notifications when a rescan finds new critical vulnerabilities; SBOMs and signatures (Phase 7).
+- 5f (done): daily AWS costs per environment from Cost Explorer (by the `nimbora-stack` tag),
+  budgets and vulnerability alerts as alert rules (tested against moto's queued Cost Explorer
+  results, not real billing data).
+- Cost recommendations; splitting shared network costs; SBOMs and signatures (Phase 7).
 - Cost data, budgets, recommendations.
 
 ## Phase 6: AI

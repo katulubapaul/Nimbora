@@ -3,9 +3,16 @@ import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { seg } from "@/lib/api/client";
-import { logRanges, logsSchema, metricWindows, metricsSchema, type Metrics } from "@/lib/api/schemas";
+import {
+  environmentCostsSchema,
+  logRanges,
+  logsSchema,
+  metricWindows,
+  metricsSchema,
+  type Metrics,
+} from "@/lib/api/schemas";
 import { requireOrg, requireUser } from "@/lib/api/server";
-import { formatBytes, formatValue, sparkline } from "@/lib/charts";
+import { formatBytes, formatMoney, formatValue, sparkline } from "@/lib/charts";
 
 import { AlertsSection } from "./alerts-section";
 
@@ -29,10 +36,12 @@ export default async function EnvironmentObservePage({
   const search = rawSearch.replace(/["\u0000-\u001f]/g, "").slice(0, 200);
   const [{ api }, org] = await Promise.all([requireUser(), requireOrg(orgSlug)]);
   const base = `/api/v1/orgs/${seg(org.slug)}/projects/${seg(project)}/environments/${seg(env)}`;
-  const [logs, metrics] = await Promise.all([
+  const [logs, metrics, costs] = await Promise.all([
     api.get(`${base}/logs`, logsSchema, { query: { range, limit, search: search || undefined }, timeoutMs: 35_000 }),
     api.get(`${base}/metrics`, metricsSchema, { query: { window }, timeoutMs: 35_000 }),
+    api.get(`${base}/costs`, environmentCostsSchema),
   ]);
+  const costChart = costs.ok && costs.data.available ? sparkline(costs.data.daily.map((d) => d[1])) : null;
 
   return (
     <div className="space-y-8">
@@ -78,6 +87,34 @@ export default async function EnvironmentObservePage({
           <MetricsView data={metrics.data} />
         )}
       </section>
+
+      {costs.ok && (
+        <section className="space-y-2" aria-labelledby="costs-heading">
+          <h3 id="costs-heading" className="font-heading text-lg font-semibold">
+            Cost
+          </h3>
+          {!costs.data.available ? (
+            <p className="text-sm text-muted-foreground">{costs.data.reason}</p>
+          ) : (
+            <div className="max-w-md space-y-1 rounded-lg border p-3 text-sm">
+              <p>
+                <span className="text-lg">{formatMoney(costs.data.month_to_date, costs.data.currency)}</span> this month
+                {costs.data.estimated ? " (estimated)" : ""}
+                <span className="text-muted-foreground"> · {formatMoney(costs.data.previous_month, costs.data.currency)} last month</span>
+              </p>
+              {costChart && (
+                <svg viewBox="0 0 100 30" className="h-12 w-full" role="img" aria-label="Daily cost this month">
+                  <polyline points={costChart} fill="none" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                </svg>
+              )}
+              <p className="text-xs text-muted-foreground">
+                This environment&apos;s app, database, or site; its share of the network is not included. Add a budget with an
+                alert rule below.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="space-y-3" aria-labelledby="alerts-heading">
         <h3 id="alerts-heading" className="font-heading text-lg font-semibold">

@@ -174,6 +174,21 @@ requests and error rates for static sites). Charts need template `5c-1`
 Alert rules on apps on ECS (Phase 5d) use the same CloudWatch metrics, aggregated over each
 rule's duration; "App is down" means the load balancer saw no healthy target.
 
+## 10. Costs and budgets (Phase 5f)
+
+With template `5f-1`, Nimbora reads daily costs from Cost Explorer once a day (and when you
+choose **Refresh costs**, at most hourly), grouped by the `nimbora-stack` tag on everything it
+creates. Two steps are yours, once per account:
+
+1. **Enable Cost Explorer** in the billing console if it never was (data takes up to 24 hours).
+2. **Activate the cost allocation tag** `nimbora-stack` (Billing → Cost allocation tags; the
+   payer account does this in an AWS Organization). AWS reports costs by the tag only from
+   activation on. The Cloud page says when the tag is not active.
+
+Apps on ECS are attributed after their service is planned again (tasks now carry the service's
+tags). Networks are shown as shared. Costs for the current month are AWS estimates. A budget is
+an alert rule on the environment: **Cost this month above** a threshold.
+
 ## Manual verification checklist (real AWS)
 
 1. With `NIMBORA_AWS_PRINCIPAL_ARN` set and worker credentials in place, the Cloud page offers
@@ -246,3 +261,7 @@ rule's duration; "App is down" means the load balancer saw no healthy target.
     sending more than 5 requests that answer 500, and resolves once they stop and the window
     passes.
 37. Stopping the app's tasks (desired count 0 in the console) fires "App is down".
+38. After updating to `5f-1` and activating the `nimbora-stack` tag, **Refresh costs** a day
+    later shows amounts that match Cost Explorer grouped by the tag; the ECS task cost appears
+    under its environment after a service replan.
+39. A budget rule below the month-to-date amount fires at the next alert check.

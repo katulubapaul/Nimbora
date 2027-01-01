@@ -14,6 +14,8 @@ const metricLabel: Record<Alerts["metrics"][number], string> = {
   memory: "Memory above (% of the app's allowance)",
   errors_5xx: "Server errors above",
   latency: "Response time above (seconds)",
+  cost: "Cost this month above (budget, in the account's currency)",
+  vulnerabilities: "Critical vulnerabilities in the live release above",
 };
 
 /** An environment's alert rules, their state, and recent alerts. */
@@ -107,7 +109,14 @@ export async function AlertsSection({
                 options={a.metrics.map((m) => ({ value: m, label: m === "errors_5xx" ? errorsLabel : metricLabel[m] }))}
               />
               <Field name="threshold" label="Threshold (ignored for “App is down”)" type="number" defaultValue="80" />
-              <Field name="duration_minutes" label="For at least (minutes)" type="number" defaultValue="5" required />
+              <Field
+                name="duration_minutes"
+                label="For at least (minutes)"
+                type="number"
+                defaultValue="5"
+                required
+                hint="Cost and vulnerability rules fire as soon as the value is over the threshold."
+              />
               {chans.length > 0 ? (
                 <CheckboxGroup name="channel_ids" legend="Notify" options={chans.map((c) => ({ value: c.id, label: c.name }))} />
               ) : (

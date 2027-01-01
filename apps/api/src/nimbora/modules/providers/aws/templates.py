@@ -14,7 +14,17 @@ ROLE_ARN = re.compile(
     r"^arn:aws:iam::(?P<account>[0-9]{12}):role/(?:[A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$"
 )
 # Bump when the role's permissions change; verification records which version a role has.
-TEMPLATE_VERSIONS = ("4a-1", "4b-1", "4c-1", "4d-1", "4e-1", "5a-1", "5b-1", "5c-1")  # oldest first
+TEMPLATE_VERSIONS = (
+    "4a-1",
+    "4b-1",
+    "4c-1",
+    "4d-1",
+    "4e-1",
+    "5a-1",
+    "5b-1",
+    "5c-1",
+    "5f-1",
+)  # oldest first
 INFRA_MIN_VERSION = "4b-1"  # roles older than this cannot run OpenTofu plans
 ECS_MIN_VERSION = "4c-1"  # roles older than this cannot run apps on ECS
 DATABASE_MIN_VERSION = "4d-1"  # roles older than this cannot create databases
@@ -22,6 +32,7 @@ SITES_MIN_VERSION = "4e-1"  # roles older than this cannot host static sites
 APP_SECRETS_MIN_VERSION = "5a-1"  # roles older than this cannot give apps on ECS secrets
 DOMAINS_MIN_VERSION = "5b-1"  # roles older than this cannot request certificates
 METRICS_MIN_VERSION = "5c-1"  # roles older than this cannot read CloudWatch metrics
+COSTS_MIN_VERSION = "5f-1"  # roles older than this cannot read Cost Explorer
 TEMPLATE_VERSION = TEMPLATE_VERSIONS[-1]
 
 
@@ -57,6 +68,10 @@ def supports_domains(version: str | None) -> bool:
 
 def supports_metrics(version: str | None) -> bool:
     return _at_least(version, METRICS_MIN_VERSION)
+
+
+def supports_costs(version: str | None) -> bool:
+    return _at_least(version, COSTS_MIN_VERSION)
 
 
 def app_secret_name(environment_id: uuid.UUID) -> str:
@@ -553,7 +568,14 @@ def _observe_policy() -> dict[str, Any]:
                     "Effect": "Allow",
                     "Action": ["cloudwatch:GetMetricData", "cloudwatch:ListMetrics"],
                     "Resource": "*",
-                }
+                },
+                {
+                    # Phase 5f: daily costs by the nimbora-stack tag (about $0.01 per request).
+                    "Sid": "ReadCosts",
+                    "Effect": "Allow",
+                    "Action": ["ce:GetCostAndUsage", "ce:ListCostAllocationTags"],
+                    "Resource": "*",
+                },
             ],
         },
     }
@@ -658,8 +680,8 @@ def cloudformation_template(
         "Description": (
             f"Lets Nimbora assume a role in this account (template {TEMPLATE_VERSION}): "
             "OpenTofu state, networks tagged managed-by=nimbora, apps on ECS, PostgreSQL, "
-            "static sites, app secrets, certificates, and read-only metrics, named or tagged "
-            "nimbora."
+            "static sites, app secrets, certificates, read-only metrics and costs, named or "
+            "tagged nimbora."
         ),
         "Resources": {
             "StateBucket": {

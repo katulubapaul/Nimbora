@@ -168,9 +168,22 @@ def test_access_role_policies_fit_the_iam_inline_limit() -> None:
 def test_metrics_are_read_only() -> None:
     t = templates.cloudformation_template(PRINCIPAL, EXTERNAL_ID, uuid.uuid4())
     access = t["Resources"]["NimboraAccessRole"]["Properties"]
-    assert {"Key": "nimbora-template", "Value": "5c-1"} in access["Tags"]
+    assert {"Key": "nimbora-template", "Value": templates.TEMPLATE_VERSION} in access["Tags"]
     policy = next(p for p in access["Policies"] if p["PolicyName"] == "nimbora-observe")
     actions = {a for s in policy["PolicyDocument"]["Statement"] for a in s["Action"]}
-    assert actions == {"cloudwatch:GetMetricData", "cloudwatch:ListMetrics"}
+    assert actions == {
+        "cloudwatch:GetMetricData", "cloudwatch:ListMetrics", "ce:GetCostAndUsage",
+        "ce:ListCostAllocationTags",
+    }  # fmt: skip
     assert templates.supports_metrics("5c-1")
     assert not templates.supports_metrics("5b-1")
+
+
+def test_costs_are_read_only() -> None:
+    t = templates.cloudformation_template(PRINCIPAL, EXTERNAL_ID, uuid.uuid4())
+    access = t["Resources"]["NimboraAccessRole"]["Properties"]
+    policy = next(p for p in access["Policies"] if p["PolicyName"] == "nimbora-observe")
+    stmt = next(s for s in policy["PolicyDocument"]["Statement"] if s["Sid"] == "ReadCosts")
+    assert stmt["Action"] == ["ce:GetCostAndUsage", "ce:ListCostAllocationTags"]
+    assert templates.supports_costs("5f-1")
+    assert not templates.supports_costs("5c-1")

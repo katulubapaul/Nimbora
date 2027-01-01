@@ -36,6 +36,8 @@ from nimbora.modules.alerts.workflows import (
 )
 from nimbora.modules.builds.activities import BuildActivities
 from nimbora.modules.builds.workflows import BuildImageWorkflow
+from nimbora.modules.costs.activities import CostActivities
+from nimbora.modules.costs.workflows import RefreshAllCostsWorkflow, RefreshCostsWorkflow
 from nimbora.modules.deployments.activities import DeploymentActivities
 from nimbora.modules.deployments.workflows import DeployReleaseWorkflow, TeardownWorkflow
 from nimbora.modules.detection.activities import DetectionActivities
@@ -79,10 +81,37 @@ WORKFLOWS = [
     TestChannelWorkflow,
     ScanImageWorkflow,
     RescanLiveImagesWorkflow,
+    RefreshCostsWorkflow,
+    RefreshAllCostsWorkflow,
 ]
 DRIFT_SCHEDULE_ID = "nimbora-drift-checks"
 ALERT_SCHEDULE_ID = "nimbora-alert-checks"
 RESCAN_SCHEDULE_ID = "nimbora-image-rescans"
+COST_SCHEDULE_ID = "nimbora-cost-refresh"
+
+
+async def ensure_cost_schedule(client: Client, settings: Settings) -> None:
+    """Read costs from Cost Explorer periodically (0 hours removes the schedule)."""
+    handle = client.get_schedule_handle(COST_SCHEDULE_ID)
+    if settings.cost_refresh_interval_hours <= 0:
+        with contextlib.suppress(RPCError):
+            await handle.delete()
+        return
+    schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            "RefreshAllCosts", id="costs-all", task_queue=settings.temporal_task_queue
+        ),
+        spec=ScheduleSpec(
+            intervals=[
+                ScheduleIntervalSpec(every=timedelta(hours=settings.cost_refresh_interval_hours))
+            ]
+        ),
+        policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+    )
+    try:
+        await client.create_schedule(COST_SCHEDULE_ID, schedule)
+    except ScheduleAlreadyRunningError:
+        await handle.update(lambda _: ScheduleUpdate(schedule=schedule))
 
 
 async def ensure_rescan_schedule(client: Client, settings: Settings) -> None:
@@ -168,6 +197,7 @@ def build_worker(client: Client, runtime: Runtime) -> Worker:
         *ObserveActivities(runtime).all(),
         *AlertActivities(runtime).all(),
         *ScanActivities(runtime).all(),
+        *CostActivities(runtime).all(),
     ]
     return Worker(
         client,
@@ -190,6 +220,7 @@ async def main() -> None:
     await ensure_drift_schedule(client, settings)
     await ensure_alert_schedule(client, settings)
     await ensure_rescan_schedule(client, settings)
+    await ensure_cost_schedule(client, settings)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

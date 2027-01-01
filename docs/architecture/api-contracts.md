@@ -304,5 +304,16 @@ Environments gained `block_critical` (create and `PATCH`, `environment:write`). 
 rollbacks to such an environment answer `409` (`urn:nimbora:problem:vulnerable-release`) unless
 the release's latest scan succeeded without critical findings.
 
-### Phase 5–7
-Budgets, AI conversations, outgoing event webhooks. Specified in each phase's spec.
+## Phase 5f (implemented): costs and budgets
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/costs` | `cloud:read` | `{month, connections: [{connection_id, name, costs_ready, status, refreshed_at, tag_status, error, currency, month_to_date, previous_month, environments: [{environment_id, project, environment, month_to_date, previous_month}], shared: [{name, …}], unattributed_month_to_date}]}` |
+| GET | `/orgs/{org}/projects/{p}/environments/{e}/costs` | `environment:read` | `{available, reason, currency, month_to_date, previous_month, daily: [[day, amount]], estimated, refreshed_at}` |
+| POST | `/orgs/{org}/cloud/connections/{id}/cost-refreshes` | `cloud:write` | `202 {"status": "started"}`; `409` with a role older than `5f-1`, while one runs, or within an hour of the last read |
+
+Alert rules gained the metrics `cost` (month-to-date, environments on AWS) and
+`vulnerabilities` (critical findings in the live release's latest scan, all targets).
+
+### Phase 6–7
+ AI conversations, outgoing event webhooks. Specified in each phase's spec.
