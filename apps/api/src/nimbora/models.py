@@ -1,6 +1,7 @@
 """Imports every ORM model so ``Base.metadata`` is complete (used by Alembic and tests)."""
 
 from nimbora.core.db import Base
+from nimbora.modules.alerts import models as alerts_models
 from nimbora.modules.audit import models as audit_models
 from nimbora.modules.builds import models as builds_models
 from nimbora.modules.deployments import models as deployments_models
@@ -16,6 +17,7 @@ from nimbora.modules.variables import models as variables_models
 
 __all__ = [
     "Base",
+    "alerts_models",
     "audit_models",
     "builds_models",
     "deployments_models",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet, domainAdd } from "./validation";
+import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet, domainAdd, ruleCreate, webhookChannelCreate } from "./validation";
 
 const baseSpec = {
   runtime: "python",
@@ -126,4 +126,19 @@ describe("domainAdd", () => {
       expect(domainAdd.safeParse({ hostname }).success).toBe(false);
     },
   );
+});
+
+describe("alerts", () => {
+  it("coerces rule numbers and bounds the duration", () => {
+    const ok = ruleCreate.parse({ name: "Busy", metric: "cpu", threshold: "80", duration_minutes: "5", channel_ids: [] });
+    expect([ok.threshold, ok.duration_minutes]).toEqual([80, 5]);
+    expect(ruleCreate.safeParse({ name: "x", metric: "cpu", threshold: "1", duration_minutes: "61", channel_ids: [] }).success).toBe(false);
+    expect(ruleCreate.safeParse({ name: "x", metric: "disk", threshold: "1", duration_minutes: "5", channel_ids: [] }).success).toBe(false);
+  });
+
+  it("requires a web URL (the API enforces https)", () => {
+    expect(webhookChannelCreate.safeParse({ name: "S", url: "https://hooks.slack.com/services/x" }).success).toBe(true);
+    expect(webhookChannelCreate.safeParse({ name: "S", url: "ftp://hooks.example.com/x" }).success).toBe(false);
+    expect(webhookChannelCreate.safeParse({ name: "S", url: "hooks.example.com" }).success).toBe(false);
+  });
 });

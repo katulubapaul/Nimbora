@@ -127,7 +127,7 @@ export async function EnvironmentDeployments({
           href={`/orgs/${org.slug}/projects/${projectSlug}/environments/${env.name}`}
           className="underline"
         >
-          Logs and metrics
+          Logs, metrics, and alerts
         </Link>
       </p>
       {status.target === "site" && (

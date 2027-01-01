@@ -7,6 +7,7 @@ some tables is a second line of defense, not a replacement.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from datetime import timedelta
 
 from sqlalchemy import func, select, update
@@ -212,6 +213,24 @@ async def list_members(
         if m.user_id in users
     ]
     return Page[MemberOut](items=items, next_cursor=next_cursor)
+
+
+async def member_contacts(
+    db: AsyncSession, org_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, tuple[str, str]]:
+    """(email, display name) of those of ``user_ids`` who are members now."""
+    wanted = set(user_ids)
+    if not wanted:
+        return {}
+    members = (
+        await db.execute(
+            select(Membership.user_id).where(
+                Membership.org_id == org_id, Membership.user_id.in_(wanted)
+            )
+        )
+    ).scalars()
+    users = await identity.get_user_summaries(db, members)
+    return {uid: (u.email, u.display_name) for uid, u in users.items()}
 
 
 async def update_member_role(

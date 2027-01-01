@@ -30,6 +30,7 @@ class Permission(StrEnum):
     CLOUD_WRITE = "cloud:write"  # never granted to API tokens: connecting accounts is human
     VARIABLES_WRITE = "variables:write"  # set and delete environment variables and secrets
     LOGS_READ = "logs:read"  # app output may contain anything the app prints
+    ALERTS_WRITE = "alerts:write"  # alert rules and notification channels
     INFRA_READ = "infra:read"
     INFRA_WRITE = "infra:write"  # request plans
     INFRA_APPROVE = "infra:approve"  # never granted to API tokens: approvals are human
@@ -69,6 +70,7 @@ _ADMIN = _DEVELOPER | {
     Permission.INFRA_WRITE,
     Permission.INFRA_APPROVE,
     Permission.TOKEN_ADMIN,
+    Permission.ALERTS_WRITE,
 }
 _OWNER = _ADMIN | {Permission.OWNER_MANAGE}
 

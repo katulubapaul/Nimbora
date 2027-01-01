@@ -171,6 +171,9 @@ load balancer's requests, server errors, and response time for this environment 
 requests and error rates for static sites). Charts need template `5c-1`
 (`cloudwatch:GetMetricData`, read only). Nimbora reads on demand and stores nothing.
 
+Alert rules on apps on ECS (Phase 5d) use the same CloudWatch metrics, aggregated over each
+rule's duration; "App is down" means the load balancer saw no healthy target.
+
 ## Manual verification checklist (real AWS)
 
 1. With `NIMBORA_AWS_PRINCIPAL_ARN` set and worker credentials in place, the Cloud page offers
@@ -239,3 +242,7 @@ requests and error rates for static sites). Charts need template `5c-1`
     monitoring tab after sending some traffic.
 35. A static site's request chart moves after loading the site (CloudFront metrics can lag a
     few minutes).
+36. A rule "Server errors above 5 for 5 min" on an ECS app fires within a few minutes of
+    sending more than 5 requests that answer 500, and resolves once they stop and the window
+    passes.
+37. Stopping the app's tasks (desired count 0 in the console) fires "App is down".

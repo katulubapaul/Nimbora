@@ -98,6 +98,9 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `BUILDS_PER_ORG_LIMIT` | `2` | Queued plus running builds per organization. |
 | `SECRETS_KEY` | unset | API and worker. 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts secret variables. Unset: plain variables only; setting secrets answers `503`. Back it up: without it stored secrets cannot be decrypted. |
 | `LOGS_MAX_BYTES` / `OBSERVABILITY_READS_PER_MINUTE` | 256 KiB / `30` | Per log read; reads of logs and metrics per user and organization. |
+| `ALERT_CHECK_INTERVAL_MINUTES` | `1` | Worker. How often alert rules are evaluated (0 turns checks off). |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURITY` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | unset / `587` / `starttls` / unset | API and worker. Alert email; unset host or from: email channels are off. `SMTP_SECURITY=none` is refused in production. `SMTP_CA_BUNDLE` adds a CA. |
+| `WEBHOOK_ALLOW_PRIVATE_NETWORKS` / `WEBHOOK_CA_BUNDLE` | `false` / unset | Worker. Allow webhooks to private addresses and plain HTTP (self-hosted receivers only); extra CA for receivers. |
 | `CERTIFICATE_POLL_SECONDS` | `60` | Worker. How often it asks ACM whether a custom domain's certificate is issued. |
 | `DEPLOY_AGENT_URL` / `DEPLOY_AGENT_TOKEN` | unset | Worker → agent. Token ≥ 32 random characters, shared with the agent. Unset: deployments answer `503`. |
 | `APPS_DOMAIN` / `APPS_URL_SCHEME` / `APPS_URL_PORT` | `apps.localhost` / `http` / `8080` | Apps are at `<scheme>://<env>.<project>.<org>.<domain>:<port>`. |

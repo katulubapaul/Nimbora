@@ -214,3 +214,69 @@ def read_metrics(
         )
         series.append(Series(s.name, s.label, s.unit, points))
     return series
+
+
+# --- alerts (Phase 5d): one value aggregated over the rule's duration --------------------------
+
+
+def alert_spec(
+    metric: str, *, kind: str, cluster_arn: str = "", service: str = "",
+    load_balancer_arn: str = "", target_group_arn: str = "", distribution_id: str = "",
+) -> MetricSpec | None:  # fmt: skip
+    """The CloudWatch metric behind an alert rule, or None if the target cannot measure it."""
+    if kind == "site":
+        if metric != "errors_5xx" or not distribution_id:
+            return None
+        return site_metrics(distribution_id)[2]  # 5xx error rate, percent
+    specs = {
+        s.name: s
+        for s in ecs_metrics(
+            cluster_arn=cluster_arn, service=service, load_balancer_arn=load_balancer_arn,
+            target_group_arn=target_group_arn,
+        )
+    }  # fmt: skip
+    if metric == "down":
+        requests = specs.get("requests")
+        if requests is None:
+            return None
+        return MetricSpec(
+            "down", "Healthy targets", "Count", "AWS/ApplicationELB", "HealthyHostCount",
+            "Minimum", requests.dimensions,
+        )  # fmt: skip
+    return specs.get(metric)
+
+
+def read_value(cw: Any, spec: MetricSpec, *, end: datetime, minutes: int) -> float | None:
+    """The statistic over the last ``minutes`` as one datapoint, or None without data."""
+    period = minutes * 60
+    query = {
+        "Id": "m0",
+        "MetricStat": {
+            "Metric": {
+                "Namespace": spec.namespace,
+                "MetricName": spec.metric,
+                "Dimensions": [{"Name": k, "Value": v} for k, v in spec.dimensions.items()],
+            },
+            "Period": period,
+            "Stat": spec.stat,
+        },
+        "ReturnData": True,
+    }
+    try:
+        out = cw.get_metric_data(
+            MetricDataQueries=[query], StartTime=end - timedelta(seconds=period), EndTime=end,
+            ScanBy="TimestampDescending",
+        )  # fmt: skip
+    except (ClientError, BotoCoreError) as exc:
+        raise _wrap(exc, "metrics") from exc
+    values = [r.get("Values") or [] for r in out.get("MetricDataResults", [])]
+    flat = [float(v) for vs in values for v in vs]
+    if not flat:
+        return None
+    if spec.stat == "Sum":
+        return sum(flat)
+    if spec.stat == "Minimum":
+        return min(flat)
+    if spec.stat == "Maximum":
+        return max(flat)
+    return sum(flat) / len(flat)

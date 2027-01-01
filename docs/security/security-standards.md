@@ -101,6 +101,15 @@ to the artifact store, the API returns and deletes it. Reading them needs `logs:
   `password|secret|token|authorization|cookie|api_key|private_key|credential` (case-insensitive).
 - Audit events for all state changes and all authorization denials on sensitive operations.
 
+## 7a. Outbound requests (Phase 5d)
+
+- Only the worker makes requests to user-chosen destinations (alert webhooks).
+- HTTPS only; all resolved addresses must be public; connect to the checked address with SNI
+  and certificate checks for the original name; no redirects; short timeouts; capped reads.
+  `WEBHOOK_ALLOW_PRIVATE_NETWORKS` exists for self-hosted receivers and is off by default.
+- Email only to organization members, through the operator's SMTP server with STARTTLS or TLS
+  (enforced in production).
+
 ## 8. Execution isolation
 
 - Repository code runs only inside rootless BuildKit (Phase 3b). Builds run on a separate

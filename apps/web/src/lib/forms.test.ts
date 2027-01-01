@@ -82,6 +82,7 @@ describe("retainedValues", () => {
     fd.append("invitation_token", "nbi_x");
     fd.append("$ACTION_ID_abc", "");
     fd.append("value", "a-secret-variable");
+    fd.append("secret_url", "https://hooks.slack.com/services/x");
     expect(retainedValues(fd)).toEqual({ email: "a@example.com" });
   });
 });

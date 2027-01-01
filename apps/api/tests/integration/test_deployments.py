@@ -27,6 +27,7 @@ from tests.conftest import SettingsFactory, client_for
 from tests.helpers.archives import targz
 from tests.helpers.caddy_process import CADDY, CaddyProcess, free_port, start_caddy, stop_caddy
 from tests.helpers.fake_docker import FakeDocker, FakeDockerServer
+from tests.helpers.receivers import WebhookServer, wait_until
 from tests.integration.conftest import Api, Databases
 
 pytestmark = [
@@ -69,6 +70,7 @@ async def d(
         "registry": "registry:5000", "registry_insecure": True,
         "registry_username": "nimbora", "registry_password": "reg-pass",
         "deploy_agent_token": AGENT_TOKEN, "apps_domain": "apps.localhost", "apps_url_port": 8080,
+        "webhook_allow_private_networks": True,  # alert tests deliver to a loopback receiver
     }  # fmt: skip
     agent_settings = make_settings(
         **common, agent_docker_socket=sock, agent_pull_registry="127.0.0.1:5000",
@@ -408,3 +410,89 @@ async def test_logs_and_metrics_of_a_local_app(d: D) -> None:
     # Results go through the artifact store and are removed after reading.
     left = list((d.settings.artifacts_dir / "orgs").glob("*/observe/*"))
     assert left == []
+
+
+async def run_alert_checks(d: D) -> int:
+    fired: int = await d.temporal.execute_workflow(
+        "CheckAllAlerts",
+        id=f"alerts-{uuid.uuid4().hex[:8]}",
+        task_queue=d.settings.temporal_task_queue,
+    )
+    return fired
+
+
+async def test_alerts_on_a_local_app(d: D, owner_db: asyncpg.Connection) -> None:
+    alerts = "/orgs/acme/projects/web/environments/production/alerts"
+    async with WebhookServer() as hook:
+        ch = (
+            await d.api.post(
+                "/orgs/acme/notification-channels", d.owner,
+                json={"kind": "webhook", "name": "Ops", "url": hook.url},
+            )
+        ).json()  # fmt: skip
+        cid = ch["channel"]["id"]
+        busy = (await d.api.post(alerts, d.owner, json={
+            "name": "Busy", "metric": "cpu", "threshold": 10, "duration_minutes": 2,
+            "channel_ids": [cid]})).json()  # fmt: skip
+        down = (await d.api.post(alerts, d.owner, json={
+            "name": "Down", "metric": "down", "duration_minutes": 1, "channel_ids": [cid]})).json()  # fmt: skip
+
+        assert await run_alert_checks(d) == 0  # nothing deployed: not checked
+        got = (await d.api.get(alerts, d.owner)).json()
+        assert {r["last_error"] for r in got["rules"]} == {"Nothing is deployed yet."}
+
+        b = await build(d, "alerts")
+        dep = (await deploy(d, "production", build_id=b["id"])).json()
+        assert await d.wait(f"deploy-{dep['id']}") == "succeeded"
+
+        # CPU is over the threshold (the simulated Docker reports 20 % of one core), but a
+        # local sample must stay over it for the whole duration before the rule fires.
+        assert await run_alert_checks(d) == 0
+        rules = {r["name"]: r for r in (await d.api.get(alerts, d.owner)).json()["rules"]}
+        assert (rules["Busy"]["state"], rules["Busy"]["last_value"]) == ("ok", 20.0)
+        assert (rules["Down"]["state"], rules["Down"]["last_value"]) == ("ok", 0.0)
+        await owner_db.execute(
+            "UPDATE alert_rules SET breach_since = now() - interval '3 minutes' WHERE id = $1",
+            uuid.UUID(busy["id"]),
+        )
+        assert await run_alert_checks(d) == 1
+        await wait_until(lambda: len(hook.hooks) == 1)
+        sent = hook.hooks[0].json()
+        assert sent["event"]["state"] == "firing"
+        assert sent["event"]["rule"] == "Busy"
+        assert sent["text"].startswith("Firing: Busy on web/production: CPU above 10")
+        assert hook.hooks[0].headers["x-nimbora-signature"].startswith("sha256=")
+        assert await run_alert_checks(d) == 0  # still firing: no second notification
+
+        # The container disappears: "down" fires after its duration.
+        d.docker.containers.clear()
+        assert await run_alert_checks(d) == 0
+        await owner_db.execute(
+            "UPDATE alert_rules SET breach_since = now() - interval '2 minutes' WHERE id = $1",
+            uuid.UUID(down["id"]),
+        )
+        assert await run_alert_checks(d) == 1
+        await wait_until(lambda: len(hook.hooks) == 2)
+        assert hook.hooks[1].json()["event"]["rule"] == "Down"
+
+        got = (await d.api.get(alerts, d.owner)).json()
+        assert [e["rule_name"] for e in got["events"]] == ["Down", "Busy"]
+        assert all(x["ok"] for e in got["events"] for x in e["deliveries"])
+
+        # Raising the threshold resolves "Busy"... once there is a sample again.
+        await d.api.patch(f"{alerts}/{busy['id']}", d.owner, json={"threshold": 50})
+        dep2 = (await deploy(d, "production", build_id=b["id"])).json()
+        assert await d.wait(f"deploy-{dep2['id']}") == "succeeded"
+        assert await run_alert_checks(d) == 2  # Busy resolved (20 < 50), Down resolved
+        await wait_until(lambda: len(hook.hooks) == 4)
+        assert {h.json()["event"]["state"] for h in hook.hooks[2:]} == {"resolved"}
+
+        # Test button.
+        r = await d.api.post(f"/orgs/acme/notification-channels/{cid}/tests", d.owner)
+        assert r.json() == {"ok": True, "error": None}
+        assert hook.hooks[-1].json()["event"]["state"] == "test"
+        hook.status = 500
+        r = await d.api.post(f"/orgs/acme/notification-channels/{cid}/tests", d.owner)
+        assert r.json() == {"ok": False, "error": "The webhook answered HTTP 500."}
+        listed = (await d.api.get("/orgs/acme/notification-channels", d.owner)).json()
+        assert listed["channels"][0]["last_error"] == "The webhook answered HTTP 500."

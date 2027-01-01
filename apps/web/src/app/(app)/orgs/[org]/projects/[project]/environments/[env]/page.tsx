@@ -7,6 +7,8 @@ import { logRanges, logsSchema, metricWindows, metricsSchema, type Metrics } fro
 import { requireOrg, requireUser } from "@/lib/api/server";
 import { formatBytes, formatValue, sparkline } from "@/lib/charts";
 
+import { AlertsSection } from "./alerts-section";
+
 export const metadata: Metadata = { title: "Logs and metrics" };
 
 const LIMITS = ["100", "500", "2000"] as const;
@@ -75,6 +77,13 @@ export default async function EnvironmentObservePage({
         ) : (
           <MetricsView data={metrics.data} />
         )}
+      </section>
+
+      <section className="space-y-3" aria-labelledby="alerts-heading">
+        <h3 id="alerts-heading" className="font-heading text-lg font-semibold">
+          Alerts
+        </h3>
+        <AlertsSection api={api} org={org} project={project} env={env} />
       </section>
 
       <section className="space-y-3" aria-labelledby="logs-heading">
@@ -162,7 +171,7 @@ function MetricsView({ data }: { data: Metrics }) {
       <div className="space-y-2">
         <dl className="grid max-w-xl grid-cols-3 gap-3 text-sm">
           <div className="rounded-lg border p-3">
-            <dt className="text-xs text-muted-foreground">CPU (share of the host)</dt>
+            <dt className="text-xs text-muted-foreground">CPU (100 % = one core)</dt>
             <dd className="text-lg">{c.cpu_percent === null ? "—" : `${c.cpu_percent.toFixed(1)} %`}</dd>
           </div>
           <div className="rounded-lg border p-3">
