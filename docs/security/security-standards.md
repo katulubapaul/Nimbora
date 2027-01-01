@@ -138,6 +138,11 @@ to the artifact store, the API returns and deletes it. Reading them needs `logs:
 
 ## 9. AI safety (Phase 6)
 
+Implemented in 6a (explanations): the model has no tools and cannot act; organizations opt in;
+secrets are removed before anything is sent; untrusted material is delimited; answers are plain
+text, labelled as AI-generated. See T-09, T-10, T-67.
+
+
 - Agents use an allowlisted tool registry; each tool has a Pydantic input schema, a required
   permission, and a side-effect class (`read` | `propose`). There is no `execute` class.
 - Tool calls are authorized as the invoking user and audited with `actor_type = agent`.

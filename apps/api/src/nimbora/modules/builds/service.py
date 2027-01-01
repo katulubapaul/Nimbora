@@ -244,6 +244,18 @@ async def scan_target(
     return (b.project_id, b.image_ref, b.image_digest or "") if b else None
 
 
+async def failure_context(
+    db: AsyncSession, org_id: uuid.UUID, build_id: uuid.UUID
+) -> tuple[uuid.UUID, str, str, dict[str, object], str] | None:
+    """(project ID, status, error, settings, log key) of a build, for explanations."""
+    b = (
+        await db.execute(select(Build).where(Build.org_id == org_id, Build.id == build_id))
+    ).scalar_one_or_none()
+    if b is None:
+        return None
+    return b.project_id, b.status, b.error or "", dict(b.spec or {}), b.log_key
+
+
 def pinned_image(image_ref: str, digest: str) -> str:
     """``registry/repo@sha256:…`` from a build's tagged reference and its digest."""
     head, _, last = image_ref.rpartition("/")

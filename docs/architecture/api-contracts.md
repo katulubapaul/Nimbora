@@ -315,5 +315,14 @@ the release's latest scan succeeded without critical findings.
 Alert rules gained the metrics `cost` (month-to-date, environments on AWS) and
 `vulnerabilities` (critical findings in the live release's latest scan, all targets).
 
+## Phase 6a (implemented): AI explanations
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/assistant` | `org:read` | `{available, configured, enabled, provider, model, reason}` |
+| PATCH | `/orgs/{org}` | `org:write` | `{ai_enabled}` turns explanations on or off (audited) |
+| GET | `/orgs/{org}/projects/{p}/{builds\|deployments}/{id}/explanation` | `project:read` | the latest `{id, status, content, provider, model, input_chars, redactions, error, created_at, finished_at}`; `404` if none |
+| POST | same | `deployment:write` | `202`; `409` if AI is off for the organization, the target did not fail, or one is running; `429` over the hourly limit; `503` if no provider is configured |
+
 ### Phase 6–7
  AI conversations, outgoing event webhooks. Specified in each phase's spec.

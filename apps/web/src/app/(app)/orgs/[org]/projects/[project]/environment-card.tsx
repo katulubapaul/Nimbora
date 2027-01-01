@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AutoRefresh } from "@/components/auto-refresh";
+import { ExplainSection } from "@/components/explain-section";
 import { ActionForm, Field, SelectField } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import type { ApiClient } from "@/lib/api/client";
@@ -176,6 +177,9 @@ export async function EnvironmentDeployments({
               {last.error ?? "unknown error"}.
               {live ? ` Release v${live.version} is still serving.` : ""}
             </p>
+          )}
+          {last && last.status === "failed" && (
+            <ExplainSection api={api} org={org} project={projectSlug} target="deployments" id={last.id} />
           )}
           {advanced && live && (
             <p className="font-mono text-xs text-muted-foreground">

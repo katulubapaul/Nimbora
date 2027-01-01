@@ -152,6 +152,15 @@ class Settings(BaseSettings):
     # Apps on ECS (Phase 4c, worker only).
     ecs_rollout_timeout_seconds: int = Field(default=1200, ge=60, le=3600)
     ecs_poll_seconds: float = Field(default=10.0, ge=0.1, le=60)
+    # AI assistant (Phase 6). "none": off. Only the worker calls the provider.
+    ai_provider: Literal["none", "bedrock", "openai"] = "none"
+    ai_bedrock_model_id: str | None = None
+    ai_bedrock_region: str = "us-east-1"
+    ai_openai_base_url: str | None = None  # any OpenAI-compatible endpoint, e.g. a local model
+    ai_openai_api_key: SecretStr | None = None
+    ai_openai_model: str | None = None
+    ai_timeout_seconds: float = Field(default=60, ge=5, le=300)
+    ai_explanations_per_hour: int = Field(default=20, ge=1, le=1000)
     # Costs (Phase 5f): Cost Explorer reads per connection (0 turns the schedule off).
     cost_refresh_interval_hours: int = Field(default=24, ge=0, le=24 * 7)
     # Image scanning (Phase 5e). Unset path: scanning is off. The database lives in the cache.
@@ -240,6 +249,10 @@ class Settings(BaseSettings):
         "webhook_ca_bundle",
         "trivy_path",
         "trivy_db_repository",
+        "ai_bedrock_model_id",
+        "ai_openai_base_url",
+        "ai_openai_api_key",
+        "ai_openai_model",
         mode="before",
     )
     @classmethod
@@ -319,6 +332,8 @@ class Settings(BaseSettings):
             problems.append("NIMBORA_AWS_ENDPOINT_URL must use https://")
         if self.public_web_url and not self.public_web_url.startswith("https://"):
             problems.append("NIMBORA_PUBLIC_WEB_URL must use https://")
+        if self.ai_openai_base_url and not self.ai_openai_base_url.startswith("https://"):
+            problems.append("NIMBORA_AI_OPENAI_BASE_URL must use https://")
         if self.smtp_host and self.smtp_security == "none":
             problems.append("NIMBORA_SMTP_SECURITY must be starttls or tls")
         if problems:
@@ -328,6 +343,17 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def ai_configured(self) -> str | None:
+        """Why AI is not usable on this instance, or None if it is."""
+        if self.ai_provider == "none":
+            return "The instance operator has not configured an AI provider (NIMBORA_AI_PROVIDER)."
+        if self.ai_provider == "bedrock" and not self.ai_bedrock_model_id:
+            return "NIMBORA_AI_BEDROCK_MODEL_ID is not set."
+        if self.ai_provider == "openai" and not (self.ai_openai_base_url and self.ai_openai_model):
+            return "NIMBORA_AI_OPENAI_BASE_URL and NIMBORA_AI_OPENAI_MODEL must be set."
+        return None
 
     @property
     def email_enabled(self) -> bool:

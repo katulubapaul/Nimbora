@@ -28,6 +28,7 @@ import {
   ruleSchema,
   testResultSchema,
   scanSummarySchema,
+  explanationSchema,
 } from "@/lib/api/schemas";
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
@@ -815,4 +816,28 @@ export async function refreshCosts(org: string, connection: string, _p: FormStat
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success("Reading costs from AWS. Reload in a minute.");
+}
+
+// --- AI assistant (Phase 6a) ------------------------------------------------------------------------
+
+export async function setAiEnabled(org: string, enabled: boolean, _p: FormState, _fd: FormData): Promise<FormState> {
+  const result = await (await sessionApi()).patch(orgPath(org), orgSchema, { ai_enabled: enabled });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(enabled ? "AI explanations are on." : "AI explanations are off.");
+}
+
+export async function explainFailure(
+  org: string,
+  project: string,
+  target: "builds" | "deployments",
+  id: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.post(`${orgPath(org)}/projects/${seg(project)}/${target}/${seg(id)}/explanation`, explanationSchema);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Asking the AI. This page updates automatically.");
 }

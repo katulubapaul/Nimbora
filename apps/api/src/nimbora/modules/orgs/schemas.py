@@ -47,7 +47,8 @@ class OrgCreateIn(BaseModel):
 class OrgUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: Name
+    name: Name | None = None
+    ai_enabled: bool | None = None
 
 
 class OrgOut(BaseModel):
@@ -56,6 +57,7 @@ class OrgOut(BaseModel):
     name: str
     role: Role = Field(description="The caller's role in this organization")
     permissions: list[Permission] = Field(description="The caller's effective permissions")
+    ai_enabled: bool = False
     created_at: datetime
 
 

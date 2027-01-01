@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -27,6 +28,8 @@ class Organization(IdMixin, TimestampMixin, Base):
 
     slug: Mapped[str] = mapped_column(String(40), unique=True)
     name: Mapped[str] = mapped_column(String(100))
+    # Phase 6: may Nimbora send this organization's failure details to the AI provider?
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class Membership(IdMixin, TimestampMixin, Base):

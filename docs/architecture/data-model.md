@@ -209,5 +209,10 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
 
 ## Phase 6 tables
 
+- `ai_explanations` (implemented, migration `0016`, RLS): `target_type` (`build`/`deployment`),
+  `target_id`, `status`, `content` (plain text, at most 8 KiB), `provider`, `model`,
+  `input_chars`, `redactions`, `error`, `requested_by_user_id`, timestamps. Prompts are not
+  stored. `organizations.ai_enabled` (migration `0016`).
+
 - `ai_conversations`, `ai_messages` (with redaction flags), `ai_tool_calls`
   (tool name, arguments hash, outcome, linked `proposal_id`). Model provider settings per org.

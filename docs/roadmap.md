@@ -11,7 +11,7 @@ are updated. Status is updated in this file.
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
 | 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **Implemented** (`.kiro/specs/phase-4-aws`); Redis deferred |
 | 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · 5c: logs and metrics · 5d: alerts · 5e: image scanning · 5f: costs and budgets | **In progress** (`.kiro/specs/phase-5-operate`) |
-| 6 | AI assistant and agents (LangGraph, Bedrock), operational automation | Not started |
+| 6 | 6a: explanations of failed builds and deployments (read-only) · then assistant with proposals | **In progress** (`.kiro/specs/phase-6-ai`) |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
 
 ## Phase 1: Foundation (done)
@@ -114,6 +114,11 @@ Planned for the whole phase:
 - Cost data, budgets, recommendations.
 
 ## Phase 6: AI
+
+- 6a (done): **Explain with AI** on failed builds and deployments. Bedrock or any
+  OpenAI-compatible endpoint; off until the operator configures it and an admin turns it on;
+  secrets removed before sending; the model has no tools. Tested against a fake provider, so
+  the quality of real answers is not tested.
 
 - Model provider abstraction (Bedrock first), tool registry with read/propose classes.
 - Assistant plus deployment, infrastructure, security, troubleshooting, and cost agents.

@@ -34,6 +34,8 @@ from nimbora.modules.alerts.workflows import (
     DeliverAlertWorkflow,
     TestChannelWorkflow,
 )
+from nimbora.modules.assistant.activities import AssistantActivities
+from nimbora.modules.assistant.workflows import ExplainFailureWorkflow
 from nimbora.modules.builds.activities import BuildActivities
 from nimbora.modules.builds.workflows import BuildImageWorkflow
 from nimbora.modules.costs.activities import CostActivities
@@ -83,6 +85,7 @@ WORKFLOWS = [
     RescanLiveImagesWorkflow,
     RefreshCostsWorkflow,
     RefreshAllCostsWorkflow,
+    ExplainFailureWorkflow,
 ]
 DRIFT_SCHEDULE_ID = "nimbora-drift-checks"
 ALERT_SCHEDULE_ID = "nimbora-alert-checks"
@@ -198,6 +201,7 @@ def build_worker(client: Client, runtime: Runtime) -> Worker:
         *AlertActivities(runtime).all(),
         *ScanActivities(runtime).all(),
         *CostActivities(runtime).all(),
+        *AssistantActivities(runtime).all(),
     ]
     return Worker(
         client,

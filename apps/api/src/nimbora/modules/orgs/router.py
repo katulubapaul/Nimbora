@@ -66,7 +66,7 @@ async def update_org(
     db: DbSession,
     meta: Meta,
 ) -> OrgOut:
-    org = await service.update_org(db, ctx, name=body.name, meta=meta)
+    org = await service.update_org(db, ctx, name=body.name, ai_enabled=body.ai_enabled, meta=meta)
     await db.commit()
     return org
 
