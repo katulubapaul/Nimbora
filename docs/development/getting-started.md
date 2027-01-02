@@ -73,6 +73,20 @@ make test-api
 Create the test database once with
 `docker compose -f deploy/compose/docker-compose.yml exec postgres createdb -U nimbora nimbora_test`.
 
+## CLI
+
+The `nimbora` CLI lives in `apps/cli` (see its README). To try it against a local stack:
+
+```bash
+uv tool install ./apps/cli
+nimbora login --url http://localhost:8000 --org acme    # paste a token from Organization → API tokens
+nimbora status web production
+```
+
+Its tests: `cd apps/cli && uv run pytest`; `apps/api/tests/integration/test_cli.py` drives it
+against the real API. After changing the API, regenerate the published OpenAPI document with
+`cd apps/api && uv run python scripts/export_openapi.py` (a unit test fails when it is stale).
+
 ## Configuration reference (API)
 
 All settings are environment variables prefixed with `NIMBORA_`. Lists are comma-separated.
