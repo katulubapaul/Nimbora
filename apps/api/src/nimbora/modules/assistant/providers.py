@@ -8,9 +8,14 @@ back. The model never gets credentials or any way to act other than those tools.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
+import socket
+import ssl
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import boto3
 import httpx
@@ -18,6 +23,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from nimbora.core.config import Settings
+from nimbora.modules.assistant.endpoint_rules import check_endpoint_url
 
 MAX_TOKENS = 1024
 MAX_TOOL_CALLS_PER_REPLY = 8
@@ -66,6 +72,84 @@ class Reply:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True)
+class ProviderConfig:
+    """Where one model call goes: the instance's provider, or an organization's own endpoint.
+    Organization endpoints are chosen by admins, so every call checks where it connects
+    (public addresses only unless the instance allows private ones) and pins that address."""
+
+    provider: Literal["bedrock", "openai"]
+    model: str
+    base_url: str = ""
+    api_key: str | None = None
+    source: Literal["instance", "organization"] = "instance"
+    allow_private: bool = True
+    ca_bundle: Path | None = None
+
+    @property
+    def pinned(self) -> bool:
+        return self.source == "organization"
+
+
+def instance_config(settings: Settings) -> ProviderConfig:
+    problem = settings.ai_configured
+    if problem:
+        raise ProviderError(problem)
+    if settings.ai_provider == "openai":
+        key = settings.ai_openai_api_key
+        return ProviderConfig(
+            "openai", settings.ai_openai_model or "", settings.ai_openai_base_url or "",
+            key.get_secret_value() if key else None,
+        )  # fmt: skip
+    return ProviderConfig("bedrock", settings.ai_bedrock_model_id or "")
+
+
+def _public(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+async def _pin(config: ProviderConfig) -> tuple[str, dict[str, str], dict[str, Any]]:
+    """(URL to connect to, extra headers, request extensions) for one call."""
+    base = config.base_url.rstrip("/")
+    if not config.pinned:
+        return f"{base}/chat/completions", {}, {}
+    try:
+        scheme, host, port = check_endpoint_url(base, allow_private=config.allow_private)
+    except ValueError as exc:
+        raise ProviderError(f"The organization's AI endpoint is not allowed: {exc}") from exc
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(
+            host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP
+        )
+    except OSError as exc:
+        raise ProviderError("The organization's AI endpoint does not resolve.") from exc
+    addresses = sorted({str(i[4][0]) for i in infos})
+    if not addresses:
+        raise ProviderError("The organization's AI endpoint does not resolve.")
+    if not config.allow_private and not all(_public(a) for a in addresses):
+        raise ProviderError(
+            "The organization's AI endpoint resolves to a private or reserved address, which "
+            "this instance does not allow."
+        )
+    literal = f"[{addresses[0]}]" if ":" in addresses[0] else addresses[0]
+    parts = urlsplit(base)
+    url = f"{scheme}://{literal}:{port}{parts.path.rstrip('/')}/chat/completions"
+    headers = {"host": host if parts.port is None else f"{host}:{port}"}
+    return url, headers, ({"sni_hostname": host} if scheme == "https" else {})
+
+
+def _verify(config: ProviderConfig) -> ssl.SSLContext | bool:
+    if not config.pinned:
+        return True
+    ctx = ssl.create_default_context()
+    if config.ca_bundle:
+        ctx.load_verify_locations(cafile=str(config.ca_bundle))
+    return ctx
+
+
 # ---------------------------------------------------------------- OpenAI-compatible
 
 
@@ -101,13 +185,14 @@ def _arguments(raw: object) -> dict[str, Any] | None:
 
 
 async def _openai(
-    settings: Settings, system: str, messages: list[Message], tools: list[ToolSpec]
-) -> Reply:
-    base = (settings.ai_openai_base_url or "").rstrip("/")
-    model = settings.ai_openai_model or ""
-    headers = {"content-type": "application/json"}
-    if settings.ai_openai_api_key:
-        headers["authorization"] = f"Bearer {settings.ai_openai_api_key.get_secret_value()}"
+    settings: Settings, config: ProviderConfig, system: str, messages: list[Message],
+    tools: list[ToolSpec],
+) -> Reply:  # fmt: skip
+    model = config.model
+    url, extra, extensions = await _pin(config)
+    headers = {"content-type": "application/json", **extra}
+    if config.api_key:
+        headers["authorization"] = f"Bearer {config.api_key}"
     body: dict[str, Any] = {
         "model": model,
         "messages": _openai_messages(system, messages),
@@ -123,15 +208,26 @@ async def _openai(
         body["tool_choice"] = "auto"
     try:
         async with httpx.AsyncClient(
-            timeout=settings.ai_timeout_seconds, follow_redirects=False
+            timeout=settings.ai_timeout_seconds,
+            follow_redirects=False,
+            verify=_verify(config),
+            trust_env=not config.pinned,
         ) as c:
-            r = await c.post(f"{base}/chat/completions", json=body, headers=headers)
+            request = c.build_request("POST", url, json=body, headers=headers)
+            request.extensions.update(extensions)
+            r = await c.send(request)
     except httpx.TimeoutException as exc:
         raise ProviderError("The AI provider did not answer in time.") from exc
     except httpx.HTTPError as exc:
         raise ProviderError("The AI provider could not be reached.") from exc
     if r.status_code in (401, 403):
-        raise ProviderError("The AI provider refused Nimbora's key (NIMBORA_AI_OPENAI_API_KEY).")
+        raise ProviderError(
+            "The organization's AI endpoint refused its API key."
+            if config.pinned
+            else "The AI provider refused Nimbora's key (NIMBORA_AI_OPENAI_API_KEY)."
+        )
+    if 300 <= r.status_code < 400:
+        raise ProviderError("The AI provider answered with a redirect; Nimbora does not follow it.")
     if r.status_code == 429:
         raise ProviderError("The AI provider is rate limiting requests. Try again later.")
     if r.status_code >= 400:
@@ -244,20 +340,19 @@ def bedrock_converse(client: Any, model_id: str, system: str, user: str) -> Answ
 
 
 async def chat(
-    settings: Settings, system: str, messages: list[Message], tools: list[ToolSpec]
-) -> Reply:
-    problem = settings.ai_configured
-    if problem:
-        raise ProviderError(problem)
-    if settings.ai_provider == "openai":
-        return await _openai(settings, system, messages, tools)
+    settings: Settings, system: str, messages: list[Message], tools: list[ToolSpec],
+    config: ProviderConfig | None = None,
+) -> Reply:  # fmt: skip
+    config = config or instance_config(settings)
+    if config.provider == "openai":
+        return await _openai(settings, config, system, messages, tools)
     client = _bedrock_client(settings)
-    return await asyncio.to_thread(
-        bedrock_chat, client, settings.ai_bedrock_model_id or "", system, messages, tools
-    )
+    return await asyncio.to_thread(bedrock_chat, client, config.model, system, messages, tools)
 
 
-async def complete(settings: Settings, system: str, user: str) -> Answer:
+async def complete(
+    settings: Settings, system: str, user: str, config: ProviderConfig | None = None
+) -> Answer:
     """Text in, text out (6a): no tools."""
-    reply = await chat(settings, system, [Message("user", user)], [])
+    reply = await chat(settings, system, [Message("user", user)], [], config)
     return Answer(reply.text, reply.provider, reply.model)

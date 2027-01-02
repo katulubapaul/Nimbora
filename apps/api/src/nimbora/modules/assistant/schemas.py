@@ -31,6 +31,7 @@ class AssistantStatusOut(BaseModel):
     provider: str | None
     model: str | None
     reason: str | None
+    source: Literal["instance", "organization"] = "instance"
 
 
 class QuestionIn(BaseModel):
@@ -110,3 +111,22 @@ class ConversationsOut(BaseModel):
 
 class ProposalsOut(BaseModel):
     proposals: list[ProposalOut]  # newest first
+
+
+class EndpointIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    base_url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    # Omit to keep the stored key; an empty string removes it.
+    api_key: Annotated[str, StringConstraints(max_length=1000)] | None = None
+
+
+class EndpointOut(BaseModel):
+    allowed: bool  # the instance lets organizations use their own endpoints
+    private_networks: bool  # the instance lets them be on private networks (and plain http)
+    configured: bool
+    host: str | None
+    model: str | None
+    has_key: bool  # the key itself is never returned
+    updated_at: datetime | None

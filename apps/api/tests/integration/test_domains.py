@@ -187,8 +187,10 @@ async def test_custom_domains_on_ecs(e: E) -> None:
     await plan_domains(e, "service")
     _, rules, listener_certs = await https_listener(e)
     assert rules == []
+    # The worker deletes the certificate in ACM, then marks its row: wait for both.
     for _ in range(100):
-        if len(await certificates(e)) == 1:
+        rows = await e.db.fetch("SELECT status FROM certificates")
+        if len(await certificates(e)) == 1 and {r["status"] for r in rows} == {"deleted"}:
             break
         await asyncio.sleep(0.2)
     assert len(await certificates(e)) == 1  # only the placeholder is left

@@ -77,7 +77,7 @@ warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "../cli/src"]  # the CLI (apps/cli) is driven against the real API in tests
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
@@ -102,7 +102,7 @@ include_external_packages = true
 name = "Layered architecture: main -> api -> modules -> core"
 type = "layers"
 layers = [
-    "nimbora.main | nimbora.worker | nimbora.agent",
+    "nimbora.main | nimbora.worker | nimbora.agent | nimbora.admin",
     "nimbora.api",
     "nimbora.modules",
     "nimbora.core",
@@ -166,7 +166,7 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "Only the worker side calls AWS: the API's routers and services never import boto3"
 type = "forbidden"
-source_modules = ["nimbora.main", "nimbora.api", "nimbora.modules.providers.router", "nimbora.modules.providers.service", "nimbora.modules.infra.router", "nimbora.modules.infra.service", "nimbora.modules.deployments.router", "nimbora.modules.deployments.service", "nimbora.modules.variables.router", "nimbora.modules.variables.service", "nimbora.modules.domains.router", "nimbora.modules.domains.service", "nimbora.modules.observe.router", "nimbora.modules.observe.service", "nimbora.modules.alerts.router", "nimbora.modules.alerts.service", "nimbora.modules.scans.router", "nimbora.modules.scans.service", "nimbora.modules.costs.router", "nimbora.modules.costs.service", "nimbora.modules.assistant.router", "nimbora.modules.assistant.service", "nimbora.modules.assistant.conversations"]
+source_modules = ["nimbora.main", "nimbora.api", "nimbora.modules.providers.router", "nimbora.modules.providers.service", "nimbora.modules.infra.router", "nimbora.modules.infra.service", "nimbora.modules.deployments.router", "nimbora.modules.deployments.service", "nimbora.modules.variables.router", "nimbora.modules.variables.service", "nimbora.modules.domains.router", "nimbora.modules.domains.service", "nimbora.modules.observe.router", "nimbora.modules.observe.service", "nimbora.modules.alerts.router", "nimbora.modules.alerts.service", "nimbora.modules.scans.router", "nimbora.modules.scans.service", "nimbora.modules.costs.router", "nimbora.modules.costs.service", "nimbora.modules.assistant.router", "nimbora.modules.assistant.service", "nimbora.modules.assistant.conversations", "nimbora.modules.assistant.endpoint"]
 forbidden_modules = ["boto3", "botocore", "nimbora.modules.variables.runtime", "nimbora.modules.providers.aws.sts", "nimbora.modules.providers.aws.app_secrets", "nimbora.modules.providers.aws.certificates", "nimbora.modules.providers.aws.cloudwatch", "nimbora.modules.domains.activities", "nimbora.modules.observe.activities", "nimbora.modules.deployments.agent_client", "nimbora.modules.alerts.activities", "nimbora.modules.alerts.delivery", "nimbora.modules.scans.activities", "nimbora.modules.scans.trivy", "nimbora.modules.costs.activities", "nimbora.modules.providers.aws.costexplorer", "nimbora.modules.assistant.activities", "nimbora.modules.assistant.providers", "nimbora.modules.assistant.tools", "nimbora.modules.providers.activities", "nimbora.modules.infra.activities", "nimbora.modules.infra.tofu", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.aws_images", "nimbora.modules.deployments.aws_ecs", "nimbora.modules.deployments.aws_sites"]
 allow_indirect_imports = false
 

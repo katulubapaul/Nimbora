@@ -700,6 +700,16 @@ export const assistantStatusSchema = z.object({
   provider: z.string().nullable(),
   model: z.string().nullable(),
   reason: z.string().nullable(),
+  source: z.enum(["instance", "organization"]).default("instance"),
+});
+export const aiEndpointSchema = z.object({
+  allowed: z.boolean(),
+  private_networks: z.boolean(),
+  configured: z.boolean(),
+  host: z.string().nullable(),
+  model: z.string().nullable(),
+  has_key: z.boolean(),
+  updated_at: timestamp.nullable(),
 });
 export const explanationSchema = z.object({
   id: z.string(),

@@ -11,8 +11,8 @@ are updated. Status is updated in this file.
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
 | 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **Implemented** (`.kiro/specs/phase-4-aws`); Redis deferred |
 | 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · 5c: logs and metrics · 5d: alerts · 5e: image scanning · 5f: costs and budgets | **Implemented** (`.kiro/specs/phase-5-operate`) |
-| 6 | 6a: explanations of failed builds and deployments · 6b: environment assistant with proposals · 6c: more proposals, app sizes, auto-approval policy | **In progress** (`.kiro/specs/phase-6-ai`) |
-| 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
+| 6 | 6a: explanations of failed builds and deployments · 6b: environment assistant with proposals · 6c: more proposals, app sizes, auto-approval policy · 6d: organizations' own AI endpoints, build and plan tools | **Implemented** (`.kiro/specs/phase-6-ai`) |
+| 7 | 7a: CLI and published OpenAPI · then Azure/GCP providers, plugins, policy-as-code, Helm chart, production hardening | **In progress** (`.kiro/specs/phase-7-expand`) |
 
 ## Phase 1: Foundation (done)
 
@@ -132,9 +132,17 @@ Planned for the whole phase:
   proposals (alert rules, plain variables, rollbacks) apply without a person outside protected
   environments, audited as the assistant acting for the asker.
 
-- Later: provider settings per organization, more read tools (build logs, plans).
+- 6d (done): organizations may use their **own OpenAI-compatible endpoint** (operator
+  opt-in; URL and key sealed; public HTTPS only unless the operator allows private networks;
+  no silent fallback). New read tools for builds, build logs, and infrastructure plans.
 
 ## Phase 7: Expand and harden
 
-- Azure and Google Cloud providers, CLI, public SDK, webhooks/plugins, policy-as-code.
+- 7a (done): the **`nimbora` CLI** (`apps/cli`) for builds, deployments, rollbacks, status,
+  logs, and variables with an API token, and the **published OpenAPI document**
+  (`docs/api/openapi.json`, checked in CI).
+- v0.1.0 readiness (done): operator password reset (`python -m nimbora.admin`), an
+  operations guide (keys, backup, restore, upgrade) with a tested backup and restore, a
+  changelog, and a release workflow that publishes images to ghcr.io on a version tag.
+- Azure and Google Cloud providers, public SDK, webhooks/plugins, policy-as-code.
 - Helm chart, HA guide, backup/restore tooling, SBOM + image signing, external security review.

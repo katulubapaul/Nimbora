@@ -108,7 +108,7 @@ async def test_assistant_reads_aws_and_approved_proposals_run(e: E) -> None:
 
     # An app-size proposal (admins only: it changes the bill) applies from the next deployment.
     e.llm.script = [
-        [("environment_status", {}),
+        [("environment_status", {}), ("list_plans", {}),
          ("propose_app_size", {"size": "medium", "tasks": 2, "reason": "CPU is saturated."})],
         "Proposed a bigger app.",
     ]  # fmt: skip
@@ -117,6 +117,10 @@ async def test_assistant_reads_aws_and_approved_proposals_run(e: E) -> None:
         m["content"] for m in e.llm.requests[-1]["messages"] if m["role"] == "tool"
     )
     assert "small (0.25 vCPU, 512 MiB) x 1" in status_result
+    plans = conv["turns"][0]["tool_calls"][1]
+    assert (plans["name"], plans["ok"]) == ("list_plans", True)
+    assert plans["summary"].endswith("plans, 0 failed")  # service and database plans
+    assert not plans["summary"].startswith("0 ")
     [p] = conv["proposals"]
     assert p["payload"] == {
         "size": "medium", "tasks": 2, "cpu": 512, "memory_mib": 1024,
