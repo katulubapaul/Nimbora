@@ -256,6 +256,29 @@ async def failure_context(
     return b.project_id, b.status, b.error or "", dict(b.spec or {}), b.log_key
 
 
+async def log_tail(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    build_id: uuid.UUID,
+    store: LocalArtifactStore,
+    max_chars: int,
+) -> tuple[uuid.UUID, str, str | None, str] | None:
+    """(project ID, status, error, last ``max_chars`` of the log) of a build, or None."""
+    build = (
+        await db.execute(select(Build).where(Build.org_id == org_id, Build.id == build_id))
+    ).scalar_one_or_none()
+    if build is None:
+        return None
+    path = anyio.Path(store.path_for(build.log_key))
+    text = ""
+    if await path.exists():
+        size = (await path.stat()).st_size
+        async with await anyio.open_file(path, "rb") as f:
+            await f.seek(max(0, size - max_chars * 2))
+            text = (await f.read()).decode("utf-8", errors="replace")[-max_chars:]
+    return build.project_id, build.status, build.error, text
+
+
 def pinned_image(image_ref: str, digest: str) -> str:
     """``registry/repo@sha256:…`` from a build's tagged reference and its digest."""
     head, _, last = image_ref.rpartition("/")

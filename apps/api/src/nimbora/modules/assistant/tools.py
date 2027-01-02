@@ -34,6 +34,7 @@ from nimbora.modules.assistant.models import Proposal
 from nimbora.modules.assistant.providers import ToolSpec
 from nimbora.modules.audit import service as audit
 from nimbora.modules.audit.schemas import Actor
+from nimbora.modules.builds import service as builds
 from nimbora.modules.costs import service as costs
 from nimbora.modules.deployments import service as deployments
 from nimbora.modules.identity.schemas import Principal
@@ -278,6 +279,52 @@ async def _database(t: ToolContext, _: _NoArgs) -> Outcome:
     if info is None:
         return Outcome({"database": None}, "no database")
     return Outcome(info, f"{info.get('instance_class')}, {info.get('storage_gb')} GB")
+
+
+async def _builds(t: ToolContext, _: _NoArgs) -> Outcome:
+    page = await builds.list_builds(t.db, t.ctx, project_slug=t.project_slug, limit=10, cursor=None)
+    items = [
+        {"id": str(b.id), "status": b.status, "trigger": b.trigger, "ref": b.ref,
+         "commit_sha": b.commit_sha, "error": b.error, "runtime": b.spec.runtime,
+         "created_at": b.created_at.isoformat()}
+        for b in page.items
+    ]  # fmt: skip
+    failed = sum(1 for b in page.items if b.status == "failed")
+    return Outcome(items, f"{len(items)} builds, {failed} failed")
+
+
+class _BuildLogArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    build_id: uuid.UUID | None = Field(
+        default=None, description="A build ID; omit for the newest failed build."
+    )
+
+
+async def _build_log(t: ToolContext, a: _BuildLogArgs) -> Outcome:
+    build_id = a.build_id
+    if build_id is None:
+        page = await builds.list_builds(
+            t.db, t.ctx, project_slug=t.project_slug, limit=20, cursor=None
+        )
+        build_id = next((b.id for b in page.items if b.status == "failed"), None)
+        if build_id is None:
+            return Outcome({"log": None, "reason": "No recent failed builds."}, "no failed builds")
+    tail = await builds.log_tail(
+        t.db, t.ctx.org_id, build_id, t.runtime.artifacts, MAX_RESULT_CHARS - 600
+    )
+    if tail is None or tail[0] != t.project_id:
+        raise ToolRefused("There is no such build in this project.")
+    _, status, error, text = tail
+    return Outcome(
+        {"build_id": str(build_id), "status": status, "error": error, "log_tail": text},
+        f"{len(text)} characters of build log",
+    )
+
+
+async def _plans(t: ToolContext, _: _NoArgs) -> Outcome:
+    items = await infra.environment_plans(t.db, t.ctx.org_id, t.environment_id)
+    failed = sum(1 for p in items if p["status"] == "failed")
+    return Outcome(items, f"{len(items)} plans, {failed} failed")
 
 
 # ---------------------------------------------------------------- propose tools
@@ -574,6 +621,15 @@ REGISTRY: dict[str, Tool] = {
         Tool("get_database", "read", _P.INFRA_READ,
              "The environment's PostgreSQL database: size, storage, version, status.", _NoArgs,
              _database),
+        Tool("list_builds", "read", _P.PROJECT_READ,
+             "The project's last 10 builds with status and errors (builds are per project).",
+             _NoArgs, _builds),
+        Tool("read_build_log", "read", _P.PROJECT_READ,
+             "The end of a build's log (the newest failed build by default).", _BuildLogArgs,
+             _build_log),
+        Tool("list_plans", "read", _P.INFRA_READ,
+             "The environment's recent infrastructure plans (OpenTofu) with status and errors.",
+             _NoArgs, _plans),
         Tool("propose_set_variable", "propose", _P.VARIABLES_WRITE,
              "Propose setting a plain (non-secret) environment variable. A person must approve; "
              "it takes effect on the next deployment.", _SetVariableArgs, _set_variable),

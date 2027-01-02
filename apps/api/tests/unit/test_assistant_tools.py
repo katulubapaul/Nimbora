@@ -203,3 +203,36 @@ def test_auto_approval_never_covers_costly_kinds() -> None:
                1024: set(range(2048, 8193, 1024)), 2048: set(range(4096, 16385, 1024))}  # fmt: skip
     assert all(mem in fargate[cpu] for cpu, mem in app_sizes.SIZES.values())
     assert app_sizes.describe("medium", 2) == "medium (0.5 vCPU, 1024 MiB) x 2"
+
+
+async def test_organization_endpoints_are_checked_and_pinned() -> None:
+    from nimbora.modules.assistant.endpoint_rules import check_endpoint_url
+
+    org = providers.ProviderConfig(
+        "openai", "m", "https://127.0.0.1:9/v1", source="organization", allow_private=False
+    )
+    with pytest.raises(providers.ProviderError, match="private or reserved"):
+        await providers._pin(org)
+    plain = providers.ProviderConfig(
+        "openai", "m", "http://example.com/v1", source="organization", allow_private=False
+    )
+    with pytest.raises(providers.ProviderError, match="must use https"):
+        await providers._pin(plain)
+    local = providers.ProviderConfig(
+        "openai", "m", "http://localhost:8123/v1/", source="organization", allow_private=True
+    )
+    url, headers, ext = await providers._pin(local)
+    assert url in (
+        "http://127.0.0.1:8123/v1/chat/completions",
+        "http://[::1]:8123/v1/chat/completions",
+    )
+    assert (headers, ext) == ({"host": "localhost:8123"}, {})
+    # The instance's own endpoint is operator configuration: used as written.
+    inst = providers.ProviderConfig("openai", "m", "http://10.0.0.5:8000/v1")
+    assert (await providers._pin(inst))[0] == "http://10.0.0.5:8000/v1/chat/completions"
+    assert check_endpoint_url("https://llm.example.com/v1", allow_private=False) == (
+        "https", "llm.example.com", 443,
+    )  # fmt: skip
+    for bad in ("https://a:b@x.com", "https://x.com/?k=1", "https:///v1", "https://x.com/#f"):
+        with pytest.raises(ValueError, match=r"URL|key"):
+            check_endpoint_url(bad, allow_private=True)
