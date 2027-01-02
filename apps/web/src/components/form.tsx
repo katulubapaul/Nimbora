@@ -167,6 +167,45 @@ export function Field({
   );
 }
 
+export function TextAreaField({
+  name,
+  label,
+  placeholder,
+  maxLength,
+  rows = 3,
+}: {
+  name: string;
+  label: string;
+  placeholder?: string;
+  maxLength?: number;
+  rows?: number;
+}) {
+  const error = useFieldError(name);
+  const value = useRetained(name, undefined);
+  const id = useId();
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <textarea
+        id={id}
+        name={name}
+        rows={rows}
+        maxLength={maxLength}
+        defaultValue={value}
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className="w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+      />
+      {error && (
+        <p id={`${id}-error`} className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function SelectField({
   name,
   label,

@@ -214,5 +214,14 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
   `input_chars`, `redactions`, `error`, `requested_by_user_id`, timestamps. Prompts are not
   stored. `organizations.ai_enabled` (migration `0016`).
 
-- `ai_conversations`, `ai_messages` (with redaction flags), `ai_tool_calls`
-  (tool name, arguments hash, outcome, linked `proposal_id`). Model provider settings per org.
+- `ai_conversations` (implemented, migration `0017`, RLS): `project_id`, `environment_id`
+  (cascade), `title`, `created_by_user_id`, timestamps.
+- `ai_turns` (`0017`, RLS): `conversation_id`, `question`, `status`, `answer`, `tool_calls`
+  (JSONB list of name, kind, bounded arguments, ok, short summary, `proposal_id`),
+  `permissions` (the asker's effective permissions when asking), `provider`, `model`,
+  `input_chars`, `redactions`, `error`, `requested_by_user_id`, timestamps. Tool results and
+  prompts are not stored.
+- `ai_proposals` (`0017`, RLS): `environment_id`, `conversation_id`, `turn_id`, `kind`
+  (`set_variable`, `delete_variable`, `rollback`, `database_size`), `payload` (validated),
+  `reason` (AI-written), `status` (`open`, `approved`, `rejected`; expired is derived from
+  `expires_at`), `result`, `error`, `proposed_for_user_id`, `decided_by_user_id`, `decided_at`.

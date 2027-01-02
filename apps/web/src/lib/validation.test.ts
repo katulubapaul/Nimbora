@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet, domainAdd, ruleCreate, webhookChannelCreate } from "./validation";
+import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet, domainAdd, ruleCreate, webhookChannelCreate, assistantQuestion } from "./validation";
 
 const baseSpec = {
   runtime: "python",
@@ -140,5 +140,13 @@ describe("alerts", () => {
     expect(webhookChannelCreate.safeParse({ name: "S", url: "https://hooks.slack.com/services/x" }).success).toBe(true);
     expect(webhookChannelCreate.safeParse({ name: "S", url: "ftp://hooks.example.com/x" }).success).toBe(false);
     expect(webhookChannelCreate.safeParse({ name: "S", url: "hooks.example.com" }).success).toBe(false);
+  });
+});
+
+describe("assistantQuestion", () => {
+  it("trims and bounds questions", () => {
+    expect(assistantQuestion.parse({ question: "  why?  " }).question).toBe("why?");
+    expect(assistantQuestion.safeParse({ question: "   " }).success).toBe(false);
+    expect(assistantQuestion.safeParse({ question: "x".repeat(2001) }).success).toBe(false);
   });
 });

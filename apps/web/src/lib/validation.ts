@@ -200,3 +200,7 @@ export const webhookChannelCreate = z.object({
     // https only, unless the operator allows private receivers: the API decides.
     .refine((u) => /^https?:\/\/[^\s/]+/.test(u), "Use an https:// URL."),
 });
+
+export const assistantQuestion = z.object({
+  question: z.string().trim().min(1, "Ask a question.").max(2000, "Questions can be at most 2000 characters."),
+});

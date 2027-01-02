@@ -25,6 +25,7 @@ from nimbora.modules.identity import service as identity
 from nimbora.modules.identity.schemas import ApiTokenCreated, ApiTokenOut, Principal
 from nimbora.modules.orgs.models import Invitation, Membership, Organization
 from nimbora.modules.orgs.permissions import (
+    ROLE_PERMISSIONS,
     ROLE_RANK,
     TOKEN_SCOPABLE,
     Permission,
@@ -122,6 +123,30 @@ async def resolve_context(
         permissions=effective_permissions(role, _scopes_for(principal)),
         principal=principal,
     )
+
+
+async def context_for_user(
+    db: AsyncSession, org_id: uuid.UUID, *, principal: Principal, allowed: frozenset[str]
+) -> OrgContext | None:
+    """A context for work done on someone's behalf outside a request (the assistant's tools):
+    their current role's permissions, narrowed to ``allowed`` (what they had when they asked).
+    None if they are no longer a member."""
+    row = (
+        await db.execute(
+            select(Organization, Membership.role)
+            .join(Membership, Membership.org_id == Organization.id)
+            .where(Organization.id == org_id, Membership.user_id == principal.user_id)
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    org, role_value = row
+    role = Role(role_value)
+    return OrgContext(
+        org_id=org.id, org_slug=org.slug, org_name=org.name, role=role,
+        permissions=frozenset(p for p in ROLE_PERMISSIONS[role] if p.value in allowed),
+        principal=principal,
+    )  # fmt: skip
 
 
 async def all_org_ids(db: AsyncSession) -> list[uuid.UUID]:

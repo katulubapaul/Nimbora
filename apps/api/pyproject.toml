@@ -150,6 +150,13 @@ forbidden_modules = ["nimbora.modules.infra.models", "nimbora.modules.providers.
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+name = "assistant does not touch other modules' ORM models"
+type = "forbidden"
+source_modules = ["nimbora.modules.assistant"]
+forbidden_modules = ["nimbora.modules.alerts.models", "nimbora.modules.costs.models", "nimbora.modules.deployments.models", "nimbora.modules.variables.models", "nimbora.modules.domains.models", "nimbora.modules.infra.models", "nimbora.modules.providers.models", "nimbora.modules.scans.models", "nimbora.modules.builds.models", "nimbora.modules.detection.models", "nimbora.modules.sources.models", "nimbora.modules.projects.models", "nimbora.modules.orgs.models", "nimbora.modules.identity.models", "nimbora.modules.audit.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "variables does not touch other modules' ORM models"
 type = "forbidden"
 source_modules = ["nimbora.modules.variables"]
@@ -159,8 +166,8 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "Only the worker side calls AWS: the API's routers and services never import boto3"
 type = "forbidden"
-source_modules = ["nimbora.main", "nimbora.api", "nimbora.modules.providers.router", "nimbora.modules.providers.service", "nimbora.modules.infra.router", "nimbora.modules.infra.service", "nimbora.modules.deployments.router", "nimbora.modules.deployments.service", "nimbora.modules.variables.router", "nimbora.modules.variables.service", "nimbora.modules.domains.router", "nimbora.modules.domains.service", "nimbora.modules.observe.router", "nimbora.modules.observe.service", "nimbora.modules.alerts.router", "nimbora.modules.alerts.service", "nimbora.modules.scans.router", "nimbora.modules.scans.service", "nimbora.modules.costs.router", "nimbora.modules.costs.service", "nimbora.modules.assistant.router", "nimbora.modules.assistant.service"]
-forbidden_modules = ["boto3", "botocore", "nimbora.modules.variables.runtime", "nimbora.modules.providers.aws.sts", "nimbora.modules.providers.aws.app_secrets", "nimbora.modules.providers.aws.certificates", "nimbora.modules.providers.aws.cloudwatch", "nimbora.modules.domains.activities", "nimbora.modules.observe.activities", "nimbora.modules.deployments.agent_client", "nimbora.modules.alerts.activities", "nimbora.modules.alerts.delivery", "nimbora.modules.scans.activities", "nimbora.modules.scans.trivy", "nimbora.modules.costs.activities", "nimbora.modules.providers.aws.costexplorer", "nimbora.modules.assistant.activities", "nimbora.modules.assistant.providers", "nimbora.modules.providers.activities", "nimbora.modules.infra.activities", "nimbora.modules.infra.tofu", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.aws_images", "nimbora.modules.deployments.aws_ecs", "nimbora.modules.deployments.aws_sites"]
+source_modules = ["nimbora.main", "nimbora.api", "nimbora.modules.providers.router", "nimbora.modules.providers.service", "nimbora.modules.infra.router", "nimbora.modules.infra.service", "nimbora.modules.deployments.router", "nimbora.modules.deployments.service", "nimbora.modules.variables.router", "nimbora.modules.variables.service", "nimbora.modules.domains.router", "nimbora.modules.domains.service", "nimbora.modules.observe.router", "nimbora.modules.observe.service", "nimbora.modules.alerts.router", "nimbora.modules.alerts.service", "nimbora.modules.scans.router", "nimbora.modules.scans.service", "nimbora.modules.costs.router", "nimbora.modules.costs.service", "nimbora.modules.assistant.router", "nimbora.modules.assistant.service", "nimbora.modules.assistant.conversations"]
+forbidden_modules = ["boto3", "botocore", "nimbora.modules.variables.runtime", "nimbora.modules.providers.aws.sts", "nimbora.modules.providers.aws.app_secrets", "nimbora.modules.providers.aws.certificates", "nimbora.modules.providers.aws.cloudwatch", "nimbora.modules.domains.activities", "nimbora.modules.observe.activities", "nimbora.modules.deployments.agent_client", "nimbora.modules.alerts.activities", "nimbora.modules.alerts.delivery", "nimbora.modules.scans.activities", "nimbora.modules.scans.trivy", "nimbora.modules.costs.activities", "nimbora.modules.providers.aws.costexplorer", "nimbora.modules.assistant.activities", "nimbora.modules.assistant.providers", "nimbora.modules.assistant.tools", "nimbora.modules.providers.activities", "nimbora.modules.infra.activities", "nimbora.modules.infra.tofu", "nimbora.modules.deployments.activities", "nimbora.modules.deployments.aws_images", "nimbora.modules.deployments.aws_ecs", "nimbora.modules.deployments.aws_sites"]
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]

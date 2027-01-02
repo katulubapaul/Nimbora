@@ -21,6 +21,7 @@ from nimbora.modules.providers.aws.templates import state_bucket_name
 from nimbora.worker import build_worker
 from tests.conftest import SettingsFactory, client_for
 from tests.helpers.caddy_process import free_port
+from tests.helpers.fake_llm import FakeLlm
 from tests.helpers.moto_tls import TlsMotoServer, make_ca_and_cert
 from tests.helpers.registry_process import PASSWORD, USER, start_registry, stop_registry
 from tests.integration.conftest import Api, Databases
@@ -82,6 +83,8 @@ async def e(
     rollouts = Rollouts()
     controller = threading.Thread(target=rollouts.run, daemon=True)
     controller.start()
+    llm = FakeLlm()
+    await llm.__aenter__()
     settings = make_settings(
         database_url=databases.app_url, redis_url=redis_url,
         temporal_address=temporal_env.client.service_client.config.target_host,
@@ -96,6 +99,7 @@ async def e(
         ecs_poll_seconds=0.2, ecs_rollout_timeout_seconds=60, certificate_poll_seconds=1,
         smtp_host="localhost", smtp_port=SMTP_PORT, smtp_from="alerts@nimbora.test",
         smtp_username="nimbora", smtp_password="smtp-pass", smtp_ca_bundle=ca_bundle,
+        ai_provider="openai", ai_openai_base_url=llm.base_url, ai_openai_model="test-model",
     )  # fmt: skip
     runtime = Runtime.create(settings)
     try:
@@ -133,7 +137,7 @@ async def e(
             )  # fmt: skip
             env = E(
                 api, owner, org["id"], project["id"], cid, registry, moto_url, owner_db, rollouts,
-                temporal_env.client, settings.temporal_task_queue,
+                temporal_env.client, settings.temporal_task_queue, llm,
             )  # fmt: skip
             await env.run_plan(
                 "/orgs/acme/infra/network-plans",
@@ -142,5 +146,6 @@ async def e(
             yield env
     finally:
         rollouts.stop.set()
+        await llm.__aexit__()
         await runtime.close()
         await stop_registry(registry)

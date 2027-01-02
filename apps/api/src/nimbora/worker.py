@@ -35,7 +35,7 @@ from nimbora.modules.alerts.workflows import (
     TestChannelWorkflow,
 )
 from nimbora.modules.assistant.activities import AssistantActivities
-from nimbora.modules.assistant.workflows import ExplainFailureWorkflow
+from nimbora.modules.assistant.workflows import AssistantTurnWorkflow, ExplainFailureWorkflow
 from nimbora.modules.builds.activities import BuildActivities
 from nimbora.modules.builds.workflows import BuildImageWorkflow
 from nimbora.modules.costs.activities import CostActivities
@@ -86,6 +86,7 @@ WORKFLOWS = [
     RefreshCostsWorkflow,
     RefreshAllCostsWorkflow,
     ExplainFailureWorkflow,
+    AssistantTurnWorkflow,
 ]
 DRIFT_SCHEDULE_ID = "nimbora-drift-checks"
 ALERT_SCHEDULE_ID = "nimbora-alert-checks"

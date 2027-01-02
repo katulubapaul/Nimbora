@@ -167,6 +167,21 @@ async def has_live_release(db: AsyncSession, org_id: uuid.UUID, environment_id: 
     return rt is not None and rt.org_id == org_id and rt.live_release_id is not None
 
 
+async def release_by_version(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID, version: int
+) -> ReleaseOut | None:
+    row = (
+        await db.execute(
+            select(Release).where(
+                Release.org_id == org_id,
+                Release.environment_id == environment_id,
+                Release.version == version,
+            )
+        )
+    ).scalar_one_or_none()
+    return ReleaseOut.model_validate(row) if row else None
+
+
 async def list_releases(
     db: AsyncSession,
     ctx: OrgContext,

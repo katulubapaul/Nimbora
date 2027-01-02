@@ -99,7 +99,8 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `SECRETS_KEY` | unset | API and worker. 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts secret variables. Unset: plain variables only; setting secrets answers `503`. Back it up: without it stored secrets cannot be decrypted. |
 | `LOGS_MAX_BYTES` / `OBSERVABILITY_READS_PER_MINUTE` | 256 KiB / `30` | Per log read; reads of logs and metrics per user and organization. |
 | `AI_PROVIDER` | `none` | API and worker. `bedrock` (with `AI_BEDROCK_MODEL_ID`, `AI_BEDROCK_REGION`; the worker's AWS credentials need `bedrock:InvokeModel` and model access) or `openai` (`AI_OPENAI_BASE_URL` (https in production), `AI_OPENAI_API_KEY`, `AI_OPENAI_MODEL`). |
-| `AI_EXPLANATIONS_PER_HOUR` / `AI_TIMEOUT_SECONDS` | `20` / `60` | Per organization; per request. |
+| `AI_EXPLANATIONS_PER_HOUR` / `AI_TIMEOUT_SECONDS` | `20` / `60` | Per organization; per model call. |
+| `AI_ASSISTANT_TURNS_PER_HOUR` | `30` | Assistant questions per organization (each up to 6 model calls). |
 | `COST_REFRESH_INTERVAL_HOURS` | `24` | Worker. Reads Cost Explorer for every connection with stacks (about $0.01 per request); 0 turns it off. |
 | `TRIVY_PATH` / `TRIVY_CACHE_DIR` | unset (`/usr/local/bin/trivy` in the worker image) / `var/trivy` | Worker. Image scanning; unset path: off. The vulnerability database (about 1 GB) lives in the cache. |
 | `TRIVY_SKIP_DB_UPDATE` / `TRIVY_DB_REPOSITORY` / `TRIVY_TIMEOUT_SECONDS` | `false` / unset / `600` | Offline installs that update the database themselves; a mirror of the database. |

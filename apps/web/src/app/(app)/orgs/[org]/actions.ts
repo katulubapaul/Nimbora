@@ -29,6 +29,9 @@ import {
   testResultSchema,
   scanSummarySchema,
   explanationSchema,
+  conversationSchema,
+  turnSchema,
+  proposalSchema,
 } from "@/lib/api/schemas";
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
@@ -50,6 +53,7 @@ import {
   emailChannelCreate,
   ruleCreate,
   webhookChannelCreate,
+  assistantQuestion,
 } from "@/lib/validation";
 
 // Bound arguments (org slug, IDs) come back from the browser and could be altered. That is fine:
@@ -840,4 +844,66 @@ export async function explainFailure(
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success("Asking the AI. This page updates automatically.");
+}
+
+// --- environment assistant (Phase 6b) -----------------------------------------------------------
+
+const assistantPath = (org: string, project: string, env: string) =>
+  `${orgPath(org)}/projects/${seg(project)}/environments/${seg(env)}/assistant`;
+
+/** Ask in a new conversation (``conversation`` null) or continue one. */
+export async function askAssistant(
+  org: string,
+  project: string,
+  env: string,
+  conversation: string | null,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const input = assistantQuestion.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const base = assistantPath(org, project, env);
+  if (conversation === null) {
+    const result = await api.post(`${base}/conversations`, conversationSchema, input.data);
+    if (!result.ok) return fromApiError(result.error);
+    refresh(org);
+    redirect(`/orgs/${org}/projects/${project}/environments/${env}/assistant?c=${encodeURIComponent(result.data.id)}`);
+  }
+  const result = await api.post(`${base}/conversations/${seg(conversation)}/turns`, turnSchema, input.data);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Asked. The answer appears here when it is ready.");
+}
+
+export async function decideProposal(
+  org: string,
+  project: string,
+  env: string,
+  proposal: string,
+  approve: boolean,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const verb = approve ? "approve" : "reject";
+  const result = await api.post(`${assistantPath(org, project, env)}/proposals/${seg(proposal)}/${verb}`, proposalSchema);
+  refresh(org);
+  if (!result.ok) return fromApiError(result.error);
+  return success(approve ? "Approved. Nimbora is making the change." : "Rejected. Nothing changed.");
+}
+
+export async function deleteConversation(
+  org: string,
+  project: string,
+  env: string,
+  conversation: string,
+  _p: FormState,
+  _fd: FormData,
+): Promise<FormState> {
+  const api = await sessionApi();
+  const result = await api.delete(`${assistantPath(org, project, env)}/conversations/${seg(conversation)}`);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  redirect(`/orgs/${org}/projects/${project}/environments/${env}/assistant`);
 }
