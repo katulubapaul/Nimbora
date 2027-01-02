@@ -36,7 +36,7 @@ See the [roadmap](docs/roadmap.md).
 | AWS: account connections, approved OpenTofu plans for networks, apps on ECS Fargate, PostgreSQL on RDS, static sites on S3 + CloudFront, drift reports (tested against AWS emulators, not real AWS yet) | |
 | Append-only audit log, Postgres row-level security, auth rate limits | |
 | AWS costs per environment (Cost Explorer) and budget alerts | Cost recommendations |
-| Simple and Advanced Mode UI, system status page | Azure/GCP, CLI (Phase 7) |
+| Simple and Advanced Mode UI, system status page, a `nimbora` CLI ([apps/cli](apps/cli)) and a published [OpenAPI document](docs/api/openapi.json) | Azure/GCP (Phase 7) |
 | AI explanations of failed builds and deployments (opt-in; Bedrock, any OpenAI-compatible endpoint, or an organization's own endpoint) | |
 | An assistant per environment that reads status, logs, metrics, alerts, scans, and costs, and proposes variable changes, rollbacks, alert rules, and app and database sizes that a person approves (or, for low-risk kinds, an organization policy) | |
 

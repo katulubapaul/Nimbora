@@ -344,6 +344,12 @@ Proposal kinds: `set_variable` (`variables:write`), `delete_variable` (`variable
 `create_alert_rule` (`alerts:write`) and `app_size` (`infra:write`). Proposals carry
 `auto_approved`.
 
+## Published OpenAPI document (Phase 7a)
+
+`docs/api/openapi.json` is generated from the code (`uv run python scripts/export_openapi.py`
+in `apps/api`); a test fails when it is stale. The `nimbora` CLI (`apps/cli`) uses these
+endpoints with an API token.
+
 ## Phase 6d (implemented): organizations' own AI endpoints
 
 | Method | Path | Permission | Notes |
