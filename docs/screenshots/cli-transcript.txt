@@ -1,0 +1,38 @@
+nimbora CLI transcript: the installed binary (apps/cli/.venv/bin/nimbora) against a real
+uvicorn API process with Postgres and Valkey. Each section is one or more commands:
+  login:  echo "$TOKEN" | nimbora login --url http://localhost:18100 --token-stdin
+          (then the config file's mode is printed)
+  whoami: nimbora whoami
+  envs:   nimbora envs web
+  vars:   echo -n secret | nimbora vars set web production TOKEN_X --secret   (refused: no secrets key)
+          nimbora vars set web production MODE --value fast
+          nimbora vars list web production
+  forbidden deploy: nimbora deploy web production --build <id>   (the token lacks deployment:write)
+  http remote refused: nimbora login --url http://example.com --token-stdin
+The token never appears in the API's log.
+
+--- login
+Signed in to http://localhost:18100. Organization: acme.
+Saved to /projects/sandbox/.tools/cli_config.json (readable only by you).
+exit=0
+600 /projects/sandbox/.tools/cli_config.json
+--- whoami
+acme on http://localhost:18100: role owner
+  permissions: environment:read, org:read, project:read, variables:write
+exit=0
+--- envs
+ENVIRONMENT  KIND        PROTECTED
+production   production
+exit=0
+--- vars
+nimbora: The instance operator has not configured NIMBORA_SECRETS_KEY, so secrets cannot be stored. Plain variables still work.
+Set MODE. It applies from the next deployment.
+NAME  VALUE
+MODE  fast
+exit=0
+--- forbidden deploy
+nimbora: This action requires the 'deployment:write' permission.
+exit=1
+--- http remote refused
+nimbora: Refusing to send a token over plain http to a remote host. Use https, or pass --allow-http if you really mean it.
+exit=1

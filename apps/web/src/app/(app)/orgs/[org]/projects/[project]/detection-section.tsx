@@ -59,7 +59,7 @@ function SpecForm({ org, project, detection }: { org: Org; project: string; dete
         name="env_vars"
         label="Environment variable names"
         defaultValue={(base.env_vars ?? []).join(", ")}
-        hint="Names only. Values (secrets) are managed separately in Phase 5."
+        hint="Names only. Set values and secrets per environment under Variables and secrets."
       />
     </ActionForm>
   );

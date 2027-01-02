@@ -72,8 +72,8 @@ export async function SourceSection({
       <CardHeader>
         <CardTitle>Source code</CardTitle>
         <CardDescription>
-          Where Nimbora gets this project&apos;s code. It is only read and analyzed; nothing is run
-          until builds arrive in Phase 3b.
+          Where Nimbora gets this project&apos;s code. Analysis only reads it; the code runs only
+          inside the isolated builder when you build.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">

@@ -87,7 +87,7 @@ export async function EnvironmentVariables({
         {canWrite && (
           <div className="max-w-md">
             <ActionForm action={setVariable.bind(null, org.slug, projectSlug, env.name)} submitLabel="Save variable">
-              <Field name="name" label="Name" placeholder="DATABASE_URL" required autoComplete="off" />
+              <Field name="name" label="Variable name" placeholder="DATABASE_URL" required autoComplete="off" />
               <Field
                 name="value"
                 label="Value"
