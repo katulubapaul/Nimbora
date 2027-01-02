@@ -66,7 +66,9 @@ class TurnOut(BaseModel):
     finished_at: datetime | None
 
 
-ProposalKind = Literal["set_variable", "delete_variable", "rollback", "database_size"]
+ProposalKind = Literal[
+    "set_variable", "delete_variable", "rollback", "database_size", "create_alert_rule", "app_size"
+]
 ProposalStatus = Literal["open", "approved", "rejected", "expired"]
 
 
@@ -84,6 +86,7 @@ class ProposalOut(BaseModel):
     proposed_for_user_id: uuid.UUID | None
     decided_by_user_id: uuid.UUID | None
     decided_at: datetime | None
+    auto_approved: bool  # applied under the organization's policy, not by a person
     expires_at: datetime
     created_at: datetime
 

@@ -44,11 +44,17 @@ class OrgCreateIn(BaseModel):
     name: Name
 
 
+# Assistant proposals an organization may let apply without a person's approval (ADR-0003).
+# Never infrastructure or size changes (they cost money), never in protected environments.
+AutoApprovable = Literal["set_variable", "delete_variable", "rollback", "create_alert_rule"]
+
+
 class OrgUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Name | None = None
     ai_enabled: bool | None = None
+    ai_auto_approve: list[AutoApprovable] | None = Field(default=None, max_length=4)
 
 
 class OrgOut(BaseModel):
@@ -58,6 +64,7 @@ class OrgOut(BaseModel):
     role: Role = Field(description="The caller's role in this organization")
     permissions: list[Permission] = Field(description="The caller's effective permissions")
     ai_enabled: bool = False
+    ai_auto_approve: list[str] = Field(default_factory=list)
     created_at: datetime
 
 

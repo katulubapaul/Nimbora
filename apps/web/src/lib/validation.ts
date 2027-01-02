@@ -204,3 +204,23 @@ export const webhookChannelCreate = z.object({
 export const assistantQuestion = z.object({
   question: z.string().trim().min(1, "Ask a question.").max(2000, "Questions can be at most 2000 characters."),
 });
+
+export const appSizes = [
+  { value: "small", label: "Small: 0.25 vCPU, 512 MiB" },
+  { value: "medium", label: "Medium: 0.5 vCPU, 1 GiB" },
+  { value: "large", label: "Large: 1 vCPU, 2 GiB" },
+  { value: "xlarge", label: "Extra large: 2 vCPU, 4 GiB" },
+] as const;
+export const appSizeSet = z.object({
+  app_size: z.enum(["small", "medium", "large", "xlarge"]),
+  app_tasks: z.coerce.number().int().min(1, "At least 1 task.").max(4, "At most 4 tasks."),
+});
+export const autoApproveKinds = [
+  { value: "create_alert_rule", label: "Add alert rules" },
+  { value: "set_variable", label: "Set plain variables" },
+  { value: "delete_variable", label: "Delete variables" },
+  { value: "rollback", label: "Roll back to an earlier release" },
+] as const;
+export const autoApproveSet = z.object({
+  kinds: z.array(z.enum(["create_alert_rule", "set_variable", "delete_variable", "rollback"])).max(4),
+});

@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Response, status
 
 from nimbora.core.deps import DbSession, Meta
+from nimbora.core.errors import ForbiddenError
 from nimbora.core.pagination import DEFAULT_LIMIT, CursorParam, LimitParam, Page
 from nimbora.modules.orgs.deps import (
     EnvironmentRead,
@@ -11,6 +12,7 @@ from nimbora.modules.orgs.deps import (
     ProjectRead,
     ProjectWrite,
 )
+from nimbora.modules.orgs.permissions import Permission
 from nimbora.modules.projects import service
 from nimbora.modules.projects.schemas import (
     EnvironmentCreateIn,
@@ -127,12 +129,15 @@ async def update_environment(
     db: DbSession,
     meta: Meta,
 ) -> EnvironmentOut:
+    changes = body.model_dump(exclude_unset=True, exclude_none=True)
+    if ({"app_size", "app_tasks"} & changes.keys()) and not ctx.can(Permission.INFRA_WRITE):
+        raise ForbiddenError("Changing the app's size needs the 'infra:write' permission.")
     env = await service.update_environment(
         db,
         ctx,
         project_slug=project_slug,
         name=env_name,
-        changes=body.model_dump(exclude_unset=True, exclude_none=True),
+        changes=changes,
         meta=meta,
     )
     await db.commit()

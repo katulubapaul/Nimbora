@@ -10,8 +10,8 @@ are updated. Status is updated in this file.
 | 2 | Authentication, organizations, projects, environments, audit log | **Implemented** (`.kiro/specs/phase-2-identity-tenancy`) |
 | 3 | 3a: GitHub App, uploads, detection, Temporal worker · 3b: builds · 3c: releases and deploys to a local Docker target · 3d: GitHub sign-in | **Implemented** (`.kiro/specs/phase-3-source-to-release`) |
 | 4 | 4a: AWS connections · 4b: OpenTofu plans, proposals, approvals, VPC · 4c: ECS Fargate target · 4d: RDS, ElastiCache, S3/CloudFront, drift, destroy | **Implemented** (`.kiro/specs/phase-4-aws`); Redis deferred |
-| 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · 5c: logs and metrics · 5d: alerts · 5e: image scanning · 5f: costs and budgets | **In progress** (`.kiro/specs/phase-5-operate`) |
-| 6 | 6a: explanations of failed builds and deployments (read-only) · then assistant with proposals | **In progress** (`.kiro/specs/phase-6-ai`) |
+| 5 | 5a: variables and secrets · 5b: custom domains with HTTPS on AWS · 5c: logs and metrics · 5d: alerts · 5e: image scanning · 5f: costs and budgets | **Implemented** (`.kiro/specs/phase-5-operate`) |
+| 6 | 6a: explanations of failed builds and deployments · 6b: environment assistant with proposals · 6c: more proposals, app sizes, auto-approval policy | **In progress** (`.kiro/specs/phase-6-ai`) |
 | 7 | Azure/GCP providers, CLI, plugins, policy-as-code, Helm chart, production hardening | Not started |
 
 ## Phase 1: Foundation (done)
@@ -127,8 +127,12 @@ Planned for the whole phase:
   code and audit. Tested against a fake model with scripted tool calls, so how well real
   models use the tools is not tested.
 
-- Later: more proposal kinds (alert rules, scaling), org policies for auto-approving low-risk
-  proposals (ADR-0003), provider settings per organization.
+- 6c (done): proposals for alert rules and app sizes; **app sizes** for environments on ECS
+  (CPU and memory, 1–4 tasks); an organization policy, off by default, that lets low-risk
+  proposals (alert rules, plain variables, rollbacks) apply without a person outside protected
+  environments, audited as the assistant acting for the asker.
+
+- Later: provider settings per organization, more read tools (build logs, plans).
 
 ## Phase 7: Expand and harden
 

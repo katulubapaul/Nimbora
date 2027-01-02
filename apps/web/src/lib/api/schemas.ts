@@ -93,6 +93,7 @@ export const orgSchema = z.object({
   role: roleSchema,
   permissions: z.array(permissionSchema),
   ai_enabled: z.boolean().default(false),
+  ai_auto_approve: z.array(z.string()).default([]),
   created_at: timestamp,
 });
 
@@ -152,6 +153,8 @@ export const environmentSchema = z.object({
   kind: z.enum(environmentKinds),
   protected: z.boolean(),
   block_critical: z.boolean().default(false),
+  app_size: z.enum(["small", "medium", "large", "xlarge"]).default("small"),
+  app_tasks: z.number().default(1),
   created_at: timestamp,
   updated_at: timestamp,
 });
@@ -742,7 +745,7 @@ export const proposalSchema = z.object({
   id: z.string(),
   conversation_id: z.string(),
   turn_id: z.string(),
-  kind: z.enum(["set_variable", "delete_variable", "rollback", "database_size"]),
+  kind: z.enum(["set_variable", "delete_variable", "rollback", "database_size", "create_alert_rule", "app_size"]),
   payload: z.record(z.string(), z.unknown()),
   reason: z.string(),
   status: z.enum(["open", "approved", "rejected", "expired"]),
@@ -752,6 +755,7 @@ export const proposalSchema = z.object({
   proposed_for_user_id: z.string().nullable(),
   decided_by_user_id: z.string().nullable(),
   decided_at: timestamp.nullable(),
+  auto_approved: z.boolean().default(false),
   expires_at: timestamp,
   created_at: timestamp,
 });

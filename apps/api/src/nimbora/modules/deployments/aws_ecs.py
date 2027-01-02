@@ -7,7 +7,7 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-CPU, MEMORY = "256", "512"  # 0.25 vCPU, 512 MiB per environment (Phase 4c)
+CPU, MEMORY = 256, 512  # the default size ("small", core.app_sizes)
 
 
 class EcsError(Exception):
@@ -51,6 +51,7 @@ def register_task_definition(
     ecs: Any, *, family: str, image: str, port: int, execution_role_arn: str, log_group: str,
     region: str, release_version: int, database: Database | None = None,
     variables: dict[str, str] | None = None, secret_refs: dict[str, str] | None = None,
+    cpu: int = CPU, memory: int = MEMORY,
 ) -> str:  # fmt: skip
     """``variables`` are the app's plain variables; ``secret_refs`` map secret names to
     Secrets Manager ``valueFrom`` references (values never enter the task definition)."""
@@ -66,8 +67,8 @@ def register_task_definition(
             family=family,
             requiresCompatibilities=["FARGATE"],
             networkMode="awsvpc",
-            cpu=CPU,
-            memory=MEMORY,
+            cpu=str(cpu),
+            memory=str(memory),
             executionRoleArn=execution_role_arn,  # pulls the image and writes logs; no task role
             runtimePlatform={"operatingSystemFamily": "LINUX", "cpuArchitecture": "X86_64"},
             containerDefinitions=[
@@ -102,14 +103,21 @@ def register_task_definition(
 
 
 def update_service(
-    ecs: Any, *, cluster: str, service: str, task_definition: str, target_group_arn: str, port: int
+    ecs: Any,
+    *,
+    cluster: str,
+    service: str,
+    task_definition: str,
+    target_group_arn: str,
+    port: int,
+    desired_count: int = 1,
 ) -> None:
     try:
         ecs.update_service(
             cluster=cluster,
             service=service,
             taskDefinition=task_definition,
-            desiredCount=1,
+            desiredCount=desired_count,
             loadBalancers=[
                 {"targetGroupArn": target_group_arn, "containerName": "app", "containerPort": port}
             ],

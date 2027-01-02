@@ -224,4 +224,7 @@ Config and infrastructure versions on releases arrive with secrets (Phase 5) and
 - `ai_proposals` (`0017`, RLS): `environment_id`, `conversation_id`, `turn_id`, `kind`
   (`set_variable`, `delete_variable`, `rollback`, `database_size`), `payload` (validated),
   `reason` (AI-written), `status` (`open`, `approved`, `rejected`; expired is derived from
-  `expires_at`), `result`, `error`, `proposed_for_user_id`, `decided_by_user_id`, `decided_at`.
+  `expires_at`), `result`, `error`, `proposed_for_user_id`, `decided_by_user_id`, `decided_at`,
+  `auto_approved` (`0018`; kinds `create_alert_rule` and `app_size` added).
+- `environments.app_size`, `environments.app_tasks` and `organizations.ai_auto_approve` (JSONB
+  list of proposal kinds), migration `0018`.

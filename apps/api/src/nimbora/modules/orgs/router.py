@@ -66,7 +66,11 @@ async def update_org(
     db: DbSession,
     meta: Meta,
 ) -> OrgOut:
-    org = await service.update_org(db, ctx, name=body.name, ai_enabled=body.ai_enabled, meta=meta)
+    org = await service.update_org(
+        db, ctx, name=body.name, ai_enabled=body.ai_enabled,
+        ai_auto_approve=list(body.ai_auto_approve) if body.ai_auto_approve is not None else None,
+        meta=meta,
+    )  # fmt: skip
     await db.commit()
     return org
 

@@ -105,3 +105,38 @@ async def test_assistant_reads_aws_and_approved_proposals_run(e: E) -> None:
         await asyncio.sleep(0.1)
     assert (dep["kind"], dep["status"]) == ("rollback", "succeeded"), dep
     assert (await e.status())["live_release"]["version"] == 1
+
+    # An app-size proposal (admins only: it changes the bill) applies from the next deployment.
+    e.llm.script = [
+        [("environment_status", {}),
+         ("propose_app_size", {"size": "medium", "tasks": 2, "reason": "CPU is saturated."})],
+        "Proposed a bigger app.",
+    ]  # fmt: skip
+    conv = await ask(e, "Is the app too small?")
+    status_result = next(
+        m["content"] for m in e.llm.requests[-1]["messages"] if m["role"] == "tool"
+    )
+    assert "small (0.25 vCPU, 512 MiB) x 1" in status_result
+    [p] = conv["proposals"]
+    assert p["payload"] == {
+        "size": "medium", "tasks": 2, "cpu": 512, "memory_mib": 1024,
+        "previous": {"size": "small", "tasks": 1},
+    }  # fmt: skip
+    r = await e.api.post(f"{CHAT}/proposals/{p['id']}/approve", e.owner)
+    assert r.status_code == 200, r.text
+    env = (await e.api.get(ENV_URL, e.owner)).json()
+    assert (env["app_size"], env["app_tasks"]) == ("medium", 2)
+    d = await e.deploy(build_id=await e.build(marker="sized"))
+    assert d["status"] == "succeeded", d
+    ecs = aws(e.moto, "ecs")
+    s = await stacks(e)
+    svc = (
+        await asyncio.to_thread(
+            ecs.describe_services, cluster=s["service"]["spec"]["cluster_arn"],
+            services=[s["service"]["outputs"]["service_name"]],
+        )
+    )["services"][0]  # fmt: skip
+    td = (
+        await asyncio.to_thread(ecs.describe_task_definition, taskDefinition=svc["taskDefinition"])
+    )["taskDefinition"]
+    assert (td["cpu"], td["memory"], svc["desiredCount"]) == ("512", "1024", 2)

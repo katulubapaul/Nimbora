@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
+    Integer,
     String,
     UniqueConstraint,
     Uuid,
@@ -52,6 +53,8 @@ class Environment(IdMixin, TimestampMixin, Base):
         ),
         CheckConstraint(f"name ~ '{SLUG_SQL_PATTERN}'", name="name_format"),
         CheckConstraint("kind IN ('production', 'staging', 'preview', 'development')", name="kind"),
+        CheckConstraint("app_size IN ('small', 'medium', 'large', 'xlarge')", name="app_size"),
+        CheckConstraint("app_tasks BETWEEN 1 AND 4", name="app_tasks"),
     )
 
     org_id: Mapped[uuid.UUID] = mapped_column(
@@ -63,3 +66,6 @@ class Environment(IdMixin, TimestampMixin, Base):
     protected: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Phase 5e: refuse releases whose latest image scan found critical vulnerabilities.
     block_critical: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Phase 6c: the app's size on ECS Fargate (core.app_sizes) and how many tasks run.
+    app_size: Mapped[str] = mapped_column(String(10), default="small", server_default="small")
+    app_tasks: Mapped[int] = mapped_column(Integer, default=1, server_default="1")

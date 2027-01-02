@@ -20,23 +20,30 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nimbora.core.app_sizes import MAX_TASKS, SIZES, AppSize, describe
 from nimbora.core.db import utcnow
-from nimbora.core.deps import RequestMeta
+from nimbora.core.deps import RequestMeta, set_tenant
 from nimbora.core.env_names import DATABASE_NAMES, name_problem
 from nimbora.core.errors import NimboraError
 from nimbora.core.runtime import Runtime
 from nimbora.modules.alerts import service as alerts
+from nimbora.modules.alerts.rules import SUPPORTED
+from nimbora.modules.assistant.apply import apply
+from nimbora.modules.assistant.kinds import AUTO_APPROVABLE, KIND_PERMISSION
 from nimbora.modules.assistant.models import Proposal
 from nimbora.modules.assistant.providers import ToolSpec
 from nimbora.modules.audit import service as audit
 from nimbora.modules.audit.schemas import Actor
 from nimbora.modules.costs import service as costs
 from nimbora.modules.deployments import service as deployments
+from nimbora.modules.identity.schemas import Principal
 from nimbora.modules.infra import service as infra
 from nimbora.modules.observe.activities import ObserveActivities
 from nimbora.modules.observe.workflow_types import ReadRequest
+from nimbora.modules.orgs import service as orgs
 from nimbora.modules.orgs.permissions import Permission
 from nimbora.modules.orgs.schemas import OrgContext
+from nimbora.modules.projects import service as projects
 from nimbora.modules.scans import service as scans
 from nimbora.modules.variables import service as variables
 
@@ -123,7 +130,12 @@ async def _status(t: ToolContext, _: _NoArgs) -> Outcome:
         t.db, t.ctx, project_slug=t.project_slug, env_name=t.env_name, settings=t.runtime.settings
     )
     live = out.live_release
-    return Outcome(out, f"live release v{live.version}" if live else "nothing deployed")
+    size, tasks, protected = await projects.app_size(t.db, t.ctx.org_id, t.environment_id)
+    data = out.model_dump(mode="json")
+    data["protected"] = protected
+    if out.target == "aws":
+        data["app_size"] = describe(size, tasks)
+    return Outcome(data, f"live release v{live.version}" if live else "nothing deployed")
 
 
 async def _deployments(t: ToolContext, _: _NoArgs) -> Outcome:
@@ -300,11 +312,83 @@ async def _propose(t: ToolContext, kind: str, payload: dict[str, Any], reason: s
                   **{k: v for k, v in payload.items() if k != "value"}},  # never the value
     )  # fmt: skip
     t.proposals.append(row.id)
+    pid, label = row.id, kind.replace("_", " ")
+    await t.db.commit()
+    await set_tenant(t.db, t.ctx.org_id)
+    auto = await _auto_approve(t, pid)
+    if auto is None:
+        return Outcome(
+            {"proposal_id": str(pid), "status": "open",
+             "note": "Nothing has changed. A person must approve this proposal in Nimbora."},
+            f"proposed {label}", pid,
+        )  # fmt: skip
+    ok, detail = auto
+    if ok:
+        return Outcome(
+            {"proposal_id": str(pid), "status": "approved", "auto_approved": True,
+             "note": "The organization's policy approved this automatically; it was applied.",
+             "result": detail},
+            f"proposed {label}; auto-approved and applied", pid,
+        )  # fmt: skip
     return Outcome(
-        {"proposal_id": str(row.id), "status": "open",
-         "note": "Nothing has changed. A person must approve this proposal in Nimbora."},
-        f"proposed {kind.replace('_', ' ')}", row.id,
+        {"proposal_id": str(pid), "status": "open",
+         "note": "The organization's policy allows auto-approval, but the change failed its "
+                 f"checks: {detail}. Nothing changed; a person can approve it later."},
+        f"proposed {label}; auto-approval failed", pid,
     )  # fmt: skip
+
+
+async def _auto_approve(t: ToolContext, pid: uuid.UUID) -> tuple[bool, Any] | None:
+    """Apply a just-made proposal if the organization's policy allows it: only low-risk kinds,
+    never in protected environments, and only if the asker may make the change. The change is
+    made (and audited) as the assistant acting for the asker. None if not allowed."""
+    row = await t.db.get(Proposal, pid)
+    if row is None or row.kind not in AUTO_APPROVABLE:
+        return None
+    if row.kind not in await orgs.ai_auto_approve(t.db, t.ctx.org_id):
+        return None
+    if not t.ctx.can(KIND_PERMISSION[row.kind]):
+        return None
+    _, _, protected = await projects.app_size(t.db, t.ctx.org_id, t.environment_id)
+    if protected:
+        return None
+    agent = Principal(kind="agent", user_id=t.ctx.principal.user_id, credential_id=t.turn_id,
+                      token_org_id=t.ctx.org_id)  # fmt: skip
+    ctx = OrgContext(
+        org_id=t.ctx.org_id, org_slug=t.ctx.org_slug, org_name=t.ctx.org_name, role=t.ctx.role,
+        permissions=t.ctx.permissions, principal=agent,
+    )  # fmt: skip
+    kind = row.kind
+    row.status, row.auto_approved, row.decided_at = "approved", True, utcnow()
+    audit.record(
+        t.db, meta=_META, actor=agent.actor(), action="ai.proposal.auto_approve",
+        org_id=ctx.org_id, target_type="ai_proposal", target_id=pid, metadata={"kind": row.kind},
+    )  # fmt: skip
+    await t.db.flush()
+    try:
+        result = await apply(
+            t.db, ctx, row, project_slug=t.project_slug, env_name=t.env_name,
+            settings=t.runtime.settings, meta=_META, temporal=t.runtime.temporal,
+        )  # fmt: skip
+    except NimboraError as exc:
+        await t.db.rollback()
+        await set_tenant(t.db, ctx.org_id)
+        failed = await t.db.get(Proposal, pid)
+        if failed is not None:
+            failed.error = str(exc)[:500]
+        audit.record(
+            t.db, meta=_META, actor=agent.actor(), action="ai.proposal.auto_approve",
+            org_id=ctx.org_id, target_type="ai_proposal", target_id=pid, outcome="failure",
+            metadata={"kind": kind, "error": type(exc).__name__},
+        )  # fmt: skip
+        await t.db.commit()
+        return False, str(exc)[:300]
+    await set_tenant(t.db, ctx.org_id)
+    done = await t.db.get(Proposal, pid)
+    if done is not None:
+        done.result = result
+    await t.db.commit()
+    return True, result
 
 
 async def _variable(t: ToolContext, name: str) -> tuple[bool, str | None] | None:
@@ -402,6 +486,62 @@ async def _database_size(t: ToolContext, a: _DatabaseArgs) -> Outcome:
     return await _propose(t, "database_size", payload, a.reason)
 
 
+class _AlertRuleArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    metric: Literal["down", "cpu", "memory", "errors_5xx", "latency", "cost", "vulnerabilities"]
+    threshold: Annotated[float, Field(ge=0, le=1e9)] = Field(
+        default=0, description="cpu/memory: percent; latency: seconds; cost: money; else count."
+    )
+    duration_minutes: Annotated[int, Field(ge=1, le=60)] = 5
+    notify: bool = Field(
+        default=True, description="Send to the organization's enabled notification channels."
+    )
+    reason: Reason
+
+
+async def _alert_rule(t: ToolContext, a: _AlertRuleArgs) -> Outcome:
+    target = await alerts.target_kind(t.db, t.ctx.org_id, t.environment_id)
+    if a.metric not in SUPPORTED[target]:
+        raise ToolRefused(f"{a.metric} cannot be measured for this environment.")
+    channels: list[dict[str, str]] = []
+    if a.notify:
+        listed = await alerts.list_channels(t.db, t.ctx, t.runtime.settings)
+        channels = [{"id": str(c.id), "name": c.name} for c in listed.channels if c.enabled][:10]
+    payload = {
+        "name": a.name, "metric": a.metric, "threshold": 0 if a.metric == "down" else a.threshold,
+        "duration_minutes": a.duration_minutes, "channel_ids": [c["id"] for c in channels],
+        "channels": [c["name"] for c in channels],
+    }  # fmt: skip
+    return await _propose(t, "create_alert_rule", payload, a.reason)
+
+
+class _AppSizeArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    size: AppSize = Field(
+        description="small 0.25 vCPU/512 MiB, medium 0.5/1024, large 1/2048, xlarge 2/4096."
+    )
+    tasks: Annotated[int, Field(ge=1, le=MAX_TASKS)] = Field(
+        default=1, description="How many copies of the app run behind the load balancer."
+    )
+    reason: Reason
+
+
+async def _app_size(t: ToolContext, a: _AppSizeArgs) -> Outcome:
+    kind, _, _ = await infra.environment_target(t.db, t.ctx.org_id, t.environment_id)
+    if kind != "aws":
+        raise ToolRefused("App sizes apply to environments that run on ECS (AWS) only.")
+    size, tasks, _ = await projects.app_size(t.db, t.ctx.org_id, t.environment_id)
+    if (a.size, a.tasks) == (size, tasks):
+        raise ToolRefused("The app already has that size.")
+    cpu, memory = SIZES[a.size]
+    payload = {
+        "size": a.size, "tasks": a.tasks, "cpu": cpu, "memory_mib": memory,
+        "previous": {"size": size, "tasks": tasks},
+    }  # fmt: skip
+    return await _propose(t, "app_size", payload, a.reason)
+
+
 # ---------------------------------------------------------------- registry
 
 _P = Permission
@@ -447,6 +587,13 @@ REGISTRY: dict[str, Tool] = {
              "Propose a different database instance class or more storage. A person must "
              "approve, and the infrastructure plan needs its own approval.", _DatabaseArgs,
              _database_size),
+        Tool("propose_alert_rule", "propose", _P.ALERTS_WRITE,
+             "Propose an alert rule for this environment (for example when something keeps "
+             "failing unnoticed).", _AlertRuleArgs, _alert_rule),
+        Tool("propose_app_size", "propose", _P.INFRA_WRITE,
+             "Propose a different app size or number of tasks on ECS (changes the AWS bill). "
+             "A person must approve; it takes effect on the next deployment.", _AppSizeArgs,
+             _app_size),
     )
 }  # fmt: skip
 

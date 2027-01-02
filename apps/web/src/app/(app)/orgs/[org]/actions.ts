@@ -54,6 +54,8 @@ import {
   ruleCreate,
   webhookChannelCreate,
   assistantQuestion,
+  appSizeSet,
+  autoApproveSet,
 } from "@/lib/validation";
 
 // Bound arguments (org slug, IDs) come back from the browser and could be altered. That is fine:
@@ -906,4 +908,25 @@ export async function deleteConversation(
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   redirect(`/orgs/${org}/projects/${project}/environments/${env}/assistant`);
+}
+
+// --- app sizes and auto-approval (Phase 6c) --------------------------------------------------------
+
+export async function setAppSize(org: string, project: string, env: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const input = appSizeSet.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  const api = await sessionApi();
+  const result = await api.patch(`${orgPath(org)}/projects/${seg(project)}/environments/${seg(env)}`, environmentSchema, input.data);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Saved. The new size applies from the next deployment.");
+}
+
+export async function setAutoApprove(org: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const input = autoApproveSet.safeParse({ kinds: ids(fd, "kinds") });
+  if (!input.success) return fromZodError(input.error);
+  const result = await (await sessionApi()).patch(orgPath(org), orgSchema, { ai_auto_approve: input.data.kinds });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(input.data.kinds.length ? "Saved. These proposals now apply without approval outside protected environments." : "Saved. Every proposal needs a person's approval.");
 }

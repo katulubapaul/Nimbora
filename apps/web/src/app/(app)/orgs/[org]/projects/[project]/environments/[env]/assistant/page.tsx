@@ -57,7 +57,8 @@ export default async function AssistantPage({
         <p className="max-w-2xl text-sm text-muted-foreground">
           Ask about this environment. The AI can look at its status, releases, variables (never secret values), logs,
           metrics, alerts, vulnerabilities, costs, and database, with your permissions. It cannot change anything: it can
-          only propose a change, which a person approves or rejects here.
+          only propose a change, which a person approves or rejects here (unless an admin lets some low-risk kinds apply
+          automatically in the organization&apos;s settings).
         </p>
       </div>
 
@@ -191,6 +192,15 @@ function describe(p: Proposal): string {
       return `Delete the ${v.secret ? "secret" : "variable"} ${String(v.name)}`;
     case "rollback":
       return `Roll back to release v${String(v.version)}${v.from_version ? ` (from v${String(v.from_version)})` : ""}`;
+    case "create_alert_rule": {
+      const channels = Array.isArray(v.channels) && v.channels.length ? `, notifying ${v.channels.map(String).join(", ")}` : ", without notifications";
+      const threshold = v.metric === "down" ? "" : ` above ${String(v.threshold)}`;
+      return `Add the alert rule “${String(v.name)}”: ${String(v.metric)}${threshold} for ${String(v.duration_minutes)} min${channels}`;
+    }
+    case "app_size": {
+      const prev = (v.previous ?? {}) as Record<string, unknown>;
+      return `Change the app size from ${String(prev.size)} × ${String(prev.tasks)} to ${String(v.size)} × ${String(v.tasks)} (${Number(v.cpu) / 1024} vCPU, ${String(v.memory_mib)} MiB each)`;
+    }
     case "database_size": {
       const prev = (v.previous ?? {}) as Record<string, unknown>;
       return `Change the database from ${String(prev.instance_class)}, ${String(prev.storage_gb)} GB to ${String(v.instance_class)}, ${String(v.storage_gb)} GB`;
@@ -203,6 +213,8 @@ const effect: Record<Proposal["kind"], string> = {
   delete_variable: "Takes effect on the next deployment.",
   rollback: "Starts a rollback deployment (protected environments still wait for a deployment approval).",
   database_size: "Creates an infrastructure plan, which needs its own approval before anything changes on AWS.",
+  create_alert_rule: "Adds the rule at once; it is checked every minute.",
+  app_size: "Changes the AWS bill. Takes effect on the next deployment.",
 };
 
 function ProposalCard({ p, org, project, env }: { p: Proposal; org: Org; project: string; env: string }) {
@@ -213,6 +225,7 @@ function ProposalCard({ p, org, project, env }: { p: Proposal; org: Org; project
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={p.status === "open" ? "default" : p.status === "approved" ? "secondary" : "outline"}>{p.status}</Badge>
         <span className="font-medium">{describe(p)}</span>
+        {p.auto_approved && <Badge variant="outline">auto-approved by the organization&apos;s policy</Badge>}
       </div>
       <p className="text-xs text-muted-foreground">
         Proposed by the AI. {effect[p.kind]} Approving needs {p.permission}.

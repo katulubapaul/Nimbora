@@ -22,7 +22,8 @@ import { unwrap } from "@/lib/api/server";
 
 import { EnvironmentDomains } from "./domains-section";
 import { EnvironmentVariables } from "./variables-section";
-import { decideDeployment, deployBuildAction, hostSite, planPostgres, rollbackTo, runOnAws } from "../../actions";
+import { decideDeployment, deployBuildAction, hostSite, planPostgres, rollbackTo, runOnAws, setAppSize } from "../../actions";
+import { appSizes } from "@/lib/validation";
 
 export const deploymentStatusVariant = {
   pending_approval: "outline",
@@ -150,6 +151,26 @@ export async function EnvironmentDeployments({
           Runs on AWS (ECS Fargate, {status.target_region}). The load balancer address below is plain
           HTTP; add a custom domain for HTTPS.
         </p>
+      )}
+      {status.target === "aws" && (
+        <div className="space-y-1">
+          <p>
+            App size: {appSizes.find((s) => s.value === env.app_size)?.label ?? env.app_size} × {env.app_tasks}{" "}
+            {env.app_tasks === 1 ? "task" : "tasks"}
+          </p>
+          {org.permissions.includes("infra:write") && (
+            <ActionForm inline variant="outline" action={setAppSize.bind(null, org.slug, projectSlug, env.name)} submitLabel="Change size">
+              <SelectField name="app_size" label="Size" options={appSizes} defaultValue={env.app_size} />
+              <SelectField
+                name="app_tasks"
+                label="Tasks"
+                options={["1", "2", "3", "4"].map((n) => ({ value: n, label: n }))}
+                defaultValue={String(env.app_tasks)}
+              />
+            </ActionForm>
+          )}
+          <p className="text-xs text-muted-foreground">Larger sizes and more tasks cost more on AWS. Changes apply from the next deployment.</p>
+        </div>
       )}
       {!status.deployments_enabled ? (
         <p className="text-muted-foreground">
