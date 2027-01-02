@@ -70,7 +70,8 @@ export default async function AssistantPage({
         <p className="text-sm text-muted-foreground">{status.data.reason}</p>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Model: {status.data.model ?? status.data.provider}. What you ask and what the tools return (with secrets removed)
+          Model: {status.data.model ?? status.data.provider}
+          {status.data.source === "organization" ? " (this organization's own endpoint)" : ""}. What you ask and what the tools return (with secrets removed)
           is sent to it.
         </p>
       )}

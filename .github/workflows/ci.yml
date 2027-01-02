@@ -106,6 +106,26 @@ jobs:
           uv export --frozen --no-dev --format requirements-txt --no-emit-project -o /tmp/requirements.txt
           uvx pip-audit --strict --disable-pip -r /tmp/requirements.txt
 
+  cli:
+    name: CLI (lint, types, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest --cov=nimbora_cli --cov-report=term-missing --cov-fail-under=80
+
   web:
     name: Web (lint, types, tests, build)
     runs-on: ubuntu-latest

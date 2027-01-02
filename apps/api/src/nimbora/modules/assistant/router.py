@@ -7,11 +7,13 @@ from fastapi import APIRouter, Depends, Path, Query, Response, status
 
 from nimbora.core.deps import DbSession, Meta
 from nimbora.core.runtime import Runtime, get_runtime
-from nimbora.modules.assistant import conversations, service
+from nimbora.modules.assistant import conversations, endpoint, service
 from nimbora.modules.assistant.schemas import (
     AssistantStatusOut,
     ConversationOut,
     ConversationsOut,
+    EndpointIn,
+    EndpointOut,
     ExplanationOut,
     ProposalOut,
     ProposalsOut,
@@ -23,6 +25,7 @@ from nimbora.modules.orgs.deps import (
     EnvironmentRead,
     LogsRead,
     OrgRead,
+    OrgWrite,
     ProjectRead,
 )
 
@@ -39,6 +42,29 @@ def _kind(target: str) -> Literal["build", "deployment"]:
 @router.get("/orgs/{org_slug}/assistant", response_model=AssistantStatusOut)
 async def assistant_status(ctx: OrgRead, db: DbSession, runtime: RuntimeDep) -> AssistantStatusOut:
     return await service.status(db, ctx, runtime.settings)
+
+
+# Phase 6d: the organization's own OpenAI-compatible endpoint. Members can see where their
+# organization's AI requests go; admins set it (the key is write-only).
+@router.get("/orgs/{org_slug}/assistant/endpoint", response_model=EndpointOut)
+async def get_endpoint(ctx: OrgRead, db: DbSession, runtime: RuntimeDep) -> EndpointOut:
+    return await endpoint.get(db, ctx, runtime.settings)
+
+
+@router.put("/orgs/{org_slug}/assistant/endpoint", response_model=EndpointOut)
+async def put_endpoint(
+    body: EndpointIn, ctx: OrgWrite, db: DbSession, meta: Meta, runtime: RuntimeDep
+) -> EndpointOut:
+    out = await endpoint.put(db, ctx, body, settings=runtime.settings, meta=meta)
+    await db.commit()
+    return out
+
+
+@router.delete("/orgs/{org_slug}/assistant/endpoint", status_code=204)
+async def delete_endpoint(ctx: OrgWrite, db: DbSession, meta: Meta) -> Response:
+    await endpoint.delete(db, ctx, meta=meta)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get(TARGET, response_model=ExplanationOut)

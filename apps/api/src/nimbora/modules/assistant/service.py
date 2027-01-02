@@ -19,6 +19,7 @@ from nimbora.core.errors import (
     ServiceUnavailableError,
 )
 from nimbora.core.temporal import TemporalConnection
+from nimbora.modules.assistant import endpoint
 from nimbora.modules.assistant.models import Explanation
 from nimbora.modules.assistant.schemas import AssistantStatusOut, ExplanationOut
 from nimbora.modules.assistant.workflow_types import ExplainRef
@@ -32,28 +33,20 @@ from nimbora.modules.projects import service as projects
 Target = Literal["build", "deployment"]
 
 
-def model_name(settings: Settings) -> str | None:
-    if settings.ai_provider == "bedrock":
-        return settings.ai_bedrock_model_id
-    if settings.ai_provider == "openai":
-        return settings.ai_openai_model
-    return None
-
-
 async def status(db: AsyncSession, ctx: OrgContext, settings: Settings) -> AssistantStatusOut:
-    problem = settings.ai_configured
+    eff = await endpoint.effective(db, settings, ctx.org_id)
     enabled = await orgs.ai_enabled(db, ctx.org_id)
-    reason = problem or (
+    reason = eff.problem or (
         None if enabled else "An admin has not turned on AI for this organization."
     )
-    model = None if problem else model_name(settings)
     return AssistantStatusOut(
-        available=problem is None and enabled,
-        configured=problem is None,
+        available=eff.problem is None and enabled,
+        configured=eff.problem is None,
         enabled=enabled,
-        provider=None if problem else settings.ai_provider,
-        model=model,
+        provider=eff.provider,
+        model=eff.model,
         reason=reason,
+        source=eff.source,  # type: ignore[arg-type]
     )
 
 
@@ -106,9 +99,9 @@ async def request(
     db: AsyncSession, ctx: OrgContext, *, project_slug: str, target: Target,
     target_id: uuid.UUID, settings: Settings, meta: RequestMeta, temporal: TemporalConnection,
 ) -> ExplanationOut:  # fmt: skip
-    problem = settings.ai_configured
-    if problem:
-        raise ServiceUnavailableError(problem)
+    eff = await endpoint.effective(db, settings, ctx.org_id)
+    if eff.problem:
+        raise ServiceUnavailableError(eff.problem)
     if not await orgs.ai_enabled(db, ctx.org_id):
         raise ConflictError("An admin has not turned on AI for this organization (Settings).")
     project_id = await _target(db, ctx, project_slug, target, target_id)
@@ -148,7 +141,7 @@ async def request(
     audit.record(
         db, meta=meta, actor=ctx.principal.actor(), action="ai.explain", org_id=ctx.org_id,
         target_type=target, target_id=target_id,
-        metadata={"provider": settings.ai_provider, "model": model_name(settings)},
+        metadata={"provider": eff.provider, "model": eff.model, "source": eff.source},
     )  # fmt: skip
     out = _out(row)
     await db.commit()

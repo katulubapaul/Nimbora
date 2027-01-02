@@ -517,6 +517,33 @@ async def database_summary(
     }  # fmt: skip
 
 
+async def environment_plans(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID, *, limit: int = 10
+) -> list[dict[str, object]]:
+    """The newest plans of an environment's stacks (read-only; does not commit)."""
+    rows = (
+        await db.execute(
+            select(InfraPlan, InfraStack)
+            .join(InfraStack, InfraStack.id == InfraPlan.stack_id)
+            .where(InfraPlan.org_id == org_id, InfraStack.environment_id == environment_id)
+            .order_by(InfraPlan.id.desc())
+            .limit(limit)
+        )
+    ).all()
+    out: list[dict[str, object]] = []
+    for plan, stack in rows:
+        summary = plan.summary or {}
+        out.append({
+            "id": str(plan.id), "stack": stack_name(stack), "kind": stack.kind,
+            "operation": plan.operation,
+            "status": "expired" if _expired(plan) else plan.status,
+            "add": summary.get("add"), "change": summary.get("change"),
+            "destroy": summary.get("destroy"), "error": plan.error,
+            "created_at": plan.created_at.isoformat(),
+        })  # fmt: skip
+    return out
+
+
 async def request_postgres_plan(
     db: AsyncSession, ctx: OrgContext, body: PostgresPlanIn, *, meta: RequestMeta,
     temporal: TemporalConnection,

@@ -224,3 +224,9 @@ export const autoApproveKinds = [
 export const autoApproveSet = z.object({
   kinds: z.array(z.enum(["create_alert_rule", "set_variable", "delete_variable", "rollback"])).max(4),
 });
+
+export const aiEndpointSet = z.object({
+  base_url: z.string().trim().min(1, "Enter the endpoint URL.").max(500).url("Enter a full URL, for example https://llm.example.com/v1."),
+  model: z.string().trim().min(1, "Enter the model name.").max(200),
+  api_key: z.string().max(1000),
+});

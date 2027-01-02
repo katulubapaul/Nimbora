@@ -344,6 +344,23 @@ Proposal kinds: `set_variable` (`variables:write`), `delete_variable` (`variable
 `create_alert_rule` (`alerts:write`) and `app_size` (`infra:write`). Proposals carry
 `auto_approved`.
 
+## Published OpenAPI document (Phase 7a)
+
+`docs/api/openapi.json` is generated from the code (`uv run python scripts/export_openapi.py`
+in `apps/api`); a test fails when it is stale. The `nimbora` CLI (`apps/cli`) uses these
+endpoints with an API token.
+
+## Phase 6d (implemented): organizations' own AI endpoints
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/orgs/{org}/assistant/endpoint` | `org:read` | `{allowed, private_networks, configured, host, model, has_key, updated_at}` (never the URL path or key) |
+| PUT | same | `org:write`, signed-in session | `{base_url, model, api_key?}`; omitted key keeps the stored one, `""` removes it; `403` if the instance does not allow organization endpoints; `422` for invalid URLs; `503` without `NIMBORA_SECRETS_KEY` |
+| DELETE | same | `org:write` | `204`; back to the instance's provider |
+
+`GET /orgs/{org}/assistant` gained `source` (`instance` or `organization`). New assistant read
+tools: `list_builds`, `read_build_log` (`project:read`), `list_plans` (`infra:read`).
+
 ## Phase 6c (implemented): app sizes and auto-approval
 
 | Method | Path | Permission | Notes |

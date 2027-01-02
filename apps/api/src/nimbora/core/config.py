@@ -162,6 +162,12 @@ class Settings(BaseSettings):
     ai_timeout_seconds: float = Field(default=60, ge=5, le=300)
     ai_explanations_per_hour: int = Field(default=20, ge=1, le=1000)
     ai_assistant_turns_per_hour: int = Field(default=30, ge=1, le=1000)
+    # Phase 6d: organizations may bring their own OpenAI-compatible endpoint (off by default:
+    # the worker then calls URLs that admins choose). Private addresses (and plain http) only
+    # if this instance allows them, e.g. for models on the same network.
+    ai_org_endpoints_enabled: bool = False
+    ai_org_endpoints_allow_private_networks: bool = False
+    ai_org_endpoints_ca_bundle: Path | None = None  # extra CA for those endpoints (tests)
     # Costs (Phase 5f): Cost Explorer reads per connection (0 turns the schedule off).
     cost_refresh_interval_hours: int = Field(default=24, ge=0, le=24 * 7)
     # Image scanning (Phase 5e). Unset path: scanning is off. The database lives in the cache.

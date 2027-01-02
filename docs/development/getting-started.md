@@ -73,6 +73,20 @@ make test-api
 Create the test database once with
 `docker compose -f deploy/compose/docker-compose.yml exec postgres createdb -U nimbora nimbora_test`.
 
+## CLI
+
+The `nimbora` CLI lives in `apps/cli` (see its README). To try it against a local stack:
+
+```bash
+uv tool install ./apps/cli
+nimbora login --url http://localhost:8000 --org acme    # paste a token from Organization → API tokens
+nimbora status web production
+```
+
+Its tests: `cd apps/cli && uv run pytest`; `apps/api/tests/integration/test_cli.py` drives it
+against the real API. After changing the API, regenerate the published OpenAPI document with
+`cd apps/api && uv run python scripts/export_openapi.py` (a unit test fails when it is stale).
+
 ## Configuration reference (API)
 
 All settings are environment variables prefixed with `NIMBORA_`. Lists are comma-separated.
@@ -101,6 +115,8 @@ All settings are environment variables prefixed with `NIMBORA_`. Lists are comma
 | `AI_PROVIDER` | `none` | API and worker. `bedrock` (with `AI_BEDROCK_MODEL_ID`, `AI_BEDROCK_REGION`; the worker's AWS credentials need `bedrock:InvokeModel` and model access) or `openai` (`AI_OPENAI_BASE_URL` (https in production), `AI_OPENAI_API_KEY`, `AI_OPENAI_MODEL`). |
 | `AI_EXPLANATIONS_PER_HOUR` / `AI_TIMEOUT_SECONDS` | `20` / `60` | Per organization; per model call. |
 | `AI_ASSISTANT_TURNS_PER_HOUR` | `30` | Assistant questions per organization (each up to 6 model calls). |
+| `AI_ORG_ENDPOINTS_ENABLED` | `false` | Let organizations use their own OpenAI-compatible endpoint (public HTTPS only). Needs `SECRETS_KEY`. |
+| `AI_ORG_ENDPOINTS_ALLOW_PRIVATE_NETWORKS` / `AI_ORG_ENDPOINTS_CA_BUNDLE` | `false` / unset | Also allow private addresses and plain http (models on your network); extra CA for those endpoints. |
 | `COST_REFRESH_INTERVAL_HOURS` | `24` | Worker. Reads Cost Explorer for every connection with stacks (about $0.01 per request); 0 turns it off. |
 | `TRIVY_PATH` / `TRIVY_CACHE_DIR` | unset (`/usr/local/bin/trivy` in the worker image) / `var/trivy` | Worker. Image scanning; unset path: off. The vulnerability database (about 1 GB) lives in the cache. |
 | `TRIVY_SKIP_DB_UPDATE` / `TRIVY_DB_REPOSITORY` / `TRIVY_TIMEOUT_SECONDS` | `false` / unset / `600` | Offline installs that update the database themselves; a mirror of the database. |
