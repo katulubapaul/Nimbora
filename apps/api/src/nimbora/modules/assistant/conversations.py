@@ -24,6 +24,7 @@ from nimbora.core.errors import (
     ServiceUnavailableError,
 )
 from nimbora.core.temporal import TemporalConnection
+from nimbora.modules.assistant import endpoint
 from nimbora.modules.assistant.apply import apply
 from nimbora.modules.assistant.kinds import KIND_PERMISSION
 from nimbora.modules.assistant.models import Conversation, Proposal, Turn
@@ -36,7 +37,6 @@ from nimbora.modules.assistant.schemas import (
     ToolCallOut,
     TurnOut,
 )
-from nimbora.modules.assistant.service import model_name
 from nimbora.modules.assistant.workflow_types import TurnRef
 from nimbora.modules.audit import service as audit
 from nimbora.modules.orgs import service as orgs
@@ -146,6 +146,7 @@ async def _ask(
     settings: Settings, meta: RequestMeta, temporal: TemporalConnection,
 ) -> Turn:  # fmt: skip
     """Queue one turn (the caller commits, then starts the workflow)."""
+    eff = await endpoint.effective(db, settings, ctx.org_id)
     await orgs.lock_org(db, ctx.org_id)
     recent = (
         await db.execute(
@@ -176,16 +177,16 @@ async def _ask(
     audit.record(
         db, meta=meta, actor=ctx.principal.actor(), action="ai.ask", org_id=ctx.org_id,
         target_type="ai_conversation", target_id=conv.id,
-        metadata={"provider": settings.ai_provider, "model": model_name(settings),
+        metadata={"provider": eff.provider, "model": eff.model, "source": eff.source,
                   "turn": str(turn.id)},
     )  # fmt: skip
     return turn
 
 
 async def _ready(db: AsyncSession, ctx: OrgContext, settings: Settings) -> None:
-    problem = settings.ai_configured
-    if problem:
-        raise ServiceUnavailableError(problem)
+    eff = await endpoint.effective(db, settings, ctx.org_id)
+    if eff.problem:
+        raise ServiceUnavailableError(eff.problem)
     if not await orgs.ai_enabled(db, ctx.org_id):
         raise ConflictError("An admin has not turned on AI for this organization (Settings).")
 

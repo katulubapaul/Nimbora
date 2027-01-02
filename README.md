@@ -37,8 +37,8 @@ See the [roadmap](docs/roadmap.md).
 | Append-only audit log, Postgres row-level security, auth rate limits | |
 | AWS costs per environment (Cost Explorer) and budget alerts | Cost recommendations |
 | Simple and Advanced Mode UI, system status page | Azure/GCP, CLI (Phase 7) |
-| AI explanations of failed builds and deployments (opt-in; Bedrock or any OpenAI-compatible endpoint) | |
-| An assistant per environment that reads status, logs, metrics, alerts, scans, and costs, and proposes variable changes, rollbacks, alert rules, and app and database sizes that a person approves (or, for low-risk kinds, an organization policy) | More read tools; provider settings per organization |
+| AI explanations of failed builds and deployments (opt-in; Bedrock, any OpenAI-compatible endpoint, or an organization's own endpoint) | |
+| An assistant per environment that reads status, logs, metrics, alerts, scans, and costs, and proposes variable changes, rollbacks, alert rules, and app and database sizes that a person approves (or, for low-risk kinds, an organization policy) | |
 
 ## Quick start
 

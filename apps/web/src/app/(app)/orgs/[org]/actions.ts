@@ -32,6 +32,7 @@ import {
   conversationSchema,
   turnSchema,
   proposalSchema,
+  aiEndpointSchema,
 } from "@/lib/api/schemas";
 import { sessionApi } from "@/lib/api/server";
 import { formFields, fromApiError, fromZodError, success, type FormState } from "@/lib/forms";
@@ -56,6 +57,7 @@ import {
   assistantQuestion,
   appSizeSet,
   autoApproveSet,
+  aiEndpointSet,
 } from "@/lib/validation";
 
 // Bound arguments (org slug, IDs) come back from the browser and could be altered. That is fine:
@@ -929,4 +931,25 @@ export async function setAutoApprove(org: string, _p: FormState, fd: FormData): 
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
   return success(input.data.kinds.length ? "Saved. These proposals now apply without approval outside protected environments." : "Saved. Every proposal needs a person's approval.");
+}
+
+// --- organization AI endpoint (Phase 6d) -----------------------------------------------------------
+
+export async function setAiEndpoint(org: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const input = aiEndpointSet.safeParse(formFields(fd));
+  if (!input.success) return fromZodError(input.error);
+  // An empty key field keeps the stored key; "Remove the key" clears it.
+  const { api_key, ...rest } = input.data;
+  const body = fd.get("remove_key") === "on" ? { ...rest, api_key: "" } : api_key ? input.data : rest;
+  const result = await (await sessionApi()).request("PUT", `${orgPath(org)}/assistant/endpoint`, aiEndpointSchema, { body });
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success(`Saved. AI requests from this organization now go to ${result.data.host}.`);
+}
+
+export async function removeAiEndpoint(org: string, _p: FormState, _fd: FormData): Promise<FormState> {
+  const result = await (await sessionApi()).delete(`${orgPath(org)}/assistant/endpoint`);
+  if (!result.ok) return fromApiError(result.error);
+  refresh(org);
+  return success("Removed. AI requests use the instance's provider again.");
 }

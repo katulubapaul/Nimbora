@@ -43,12 +43,12 @@ export const roadmap: readonly Phase[] = [
     number: 6,
     title: "AI agents",
     summary: "Assistants that analyze and propose; every change still needs approval.",
-    status: "next",
+    status: "done",
   },
   {
     number: 7,
     title: "Multi-cloud and hardening",
     summary: "Azure and Google Cloud, CLI, plugins, policy-as-code, HA deployment.",
-    status: "planned",
+    status: "next",
   },
 ];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet, domainAdd, ruleCreate, webhookChannelCreate, assistantQuestion, appSizeSet, autoApproveSet } from "./validation";
+import { connectionCreate, deployBuild, githubSource, networkPlan, roleArn, specConfirm, variableSet, domainAdd, ruleCreate, webhookChannelCreate, assistantQuestion, appSizeSet, autoApproveSet, aiEndpointSet } from "./validation";
 
 const baseSpec = {
   runtime: "python",
@@ -161,5 +161,13 @@ describe("appSizeSet and autoApproveSet", () => {
     expect(autoApproveSet.parse({ kinds: ["rollback"] }).kinds).toEqual(["rollback"]);
     expect(autoApproveSet.safeParse({ kinds: ["database_size"] }).success).toBe(false);
     expect(autoApproveSet.safeParse({ kinds: ["app_size"] }).success).toBe(false);
+  });
+});
+
+describe("aiEndpointSet", () => {
+  it("needs a full URL and a model", () => {
+    expect(aiEndpointSet.safeParse({ base_url: "https://llm.example.com/v1", model: "m", api_key: "" }).success).toBe(true);
+    expect(aiEndpointSet.safeParse({ base_url: "llm.example.com", model: "m", api_key: "" }).success).toBe(false);
+    expect(aiEndpointSet.safeParse({ base_url: "https://llm.example.com/v1", model: " ", api_key: "" }).success).toBe(false);
   });
 });

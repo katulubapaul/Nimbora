@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     Uuid,
@@ -157,3 +158,22 @@ class Proposal(IdMixin, CreatedAtMixin, Base):
     # Applied under the organization's auto-approval policy instead of by a person.
     auto_approved: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OrgAiEndpoint(TimestampMixin, Base):
+    """An organization's own OpenAI-compatible endpoint (Phase 6d). The URL and key are sealed
+    with the organization's data key; ``host`` and ``model`` are kept for display.
+    RLS: tenant-scoped."""
+
+    __tablename__ = "org_ai_endpoints"
+
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    host: Mapped[str] = mapped_column(String(255))
+    model: Mapped[str] = mapped_column(String(200))
+    url_ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    key_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL")
+    )

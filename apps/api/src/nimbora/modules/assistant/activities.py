@@ -10,12 +10,13 @@ import anyio
 from sqlalchemy import select
 from temporalio import activity
 
+from nimbora.core import crypto
 from nimbora.core.db import utcnow
 from nimbora.core.deps import RequestMeta, set_tenant
 from nimbora.core.logging import get_logger
 from nimbora.core.runtime import Runtime
-from nimbora.modules.assistant import prompt, providers, tools
-from nimbora.modules.assistant.models import Conversation, Explanation, Turn
+from nimbora.modules.assistant import endpoint, prompt, providers, tools
+from nimbora.modules.assistant.models import Conversation, Explanation, OrgAiEndpoint, Turn
 from nimbora.modules.assistant.redact import redact
 from nimbora.modules.assistant.workflow_types import ACT_ANSWER, ACT_EXPLAIN, ExplainRef, TurnRef
 from nimbora.modules.audit.schemas import Actor
@@ -26,6 +27,7 @@ from nimbora.modules.infra import service as infra
 from nimbora.modules.orgs import service as orgs
 from nimbora.modules.projects import service as projects
 from nimbora.modules.variables import runtime as variables
+from nimbora.modules.variables import service as variables_keys
 
 _SYSTEM = Actor(type="system")
 _log = get_logger("nimbora.assistant")
@@ -44,6 +46,35 @@ class AssistantActivities:
                   s.ai_openai_api_key, s.github_client_secret, s.github_webhook_secret,
                   s.smtp_password]  # fmt: skip
         return [v.get_secret_value() for v in values if v is not None]
+
+    async def _config(self, db: Any, org: uuid.UUID) -> providers.ProviderConfig:
+        """Where this organization's model calls go (decrypting its own endpoint, if any)."""
+        settings = self.runtime.settings
+        row = await db.get(OrgAiEndpoint, org)
+        if row is None:
+            return providers.instance_config(settings)
+        if not settings.ai_org_endpoints_enabled:
+            raise providers.ProviderError(endpoint.DISABLED)
+        kek = variables_keys.kek(settings)
+        if kek is None:
+            raise providers.ProviderError("NIMBORA_SECRETS_KEY is not set on the worker.")
+        try:
+            key = await variables_keys.data_key(db, org, kek, create=False)
+            url = crypto.open_(key, row.url_ciphertext, endpoint.associated_data(org, "url"))
+            api_key = (
+                crypto.open_(key, row.key_ciphertext, endpoint.associated_data(org, "key"))
+                if row.key_ciphertext
+                else None
+            )
+        except crypto.CryptoError as exc:
+            raise providers.ProviderError(
+                "The organization's AI endpoint could not be decrypted."
+            ) from exc
+        return providers.ProviderConfig(
+            "openai", row.model, url.decode(), api_key.decode() if api_key else None,
+            "organization", allow_private=settings.ai_org_endpoints_allow_private_networks,
+            ca_bundle=settings.ai_org_endpoints_ca_bundle,
+        )  # fmt: skip
 
     async def _log_tail(self, key: str) -> str:
         try:
@@ -98,7 +129,10 @@ class AssistantActivities:
             try:
                 if not await orgs.ai_enabled(db, org):
                     raise providers.ProviderError("AI is turned off for this organization.")
+                config = await self._config(db, org)
                 material, known = await self._material(db, row)
+                if config.api_key:
+                    known.append(config.api_key)
             except providers.ProviderError as exc:
                 row.status, row.error, row.finished_at = "failed", str(exc)[:500], utcnow()
                 await db.commit()
@@ -107,12 +141,12 @@ class AssistantActivities:
         user = prompt.build(material)
         user, count = redact(user, known)
         try:
-            answer = await providers.complete(settings, prompt.SYSTEM, user)
+            answer = await providers.complete(settings, prompt.SYSTEM, user, config)
             status, content, error = "succeeded", prompt.clean_answer(answer.text), None
             provider, model = answer.provider, answer.model
         except providers.ProviderError as exc:
             status, content, error = "failed", None, str(exc)[:500]
-            provider, model = settings.ai_provider, None
+            provider, model = config.provider, None
         if status == "succeeded" and not content:
             status, error = "failed", "The AI provider returned an empty answer."
         async with self.runtime.db.sessionmaker() as db:
@@ -143,7 +177,11 @@ class AssistantActivities:
 
     async def _prepare(
         self, org: uuid.UUID, turn_id: uuid.UUID
-    ) -> tuple[Turn, Conversation, tools.ToolContext, list[providers.Message], list[str]] | str:
+    ) -> (
+        tuple[Turn, Conversation, tools.ToolContext, list[providers.Message], list[str],
+              providers.ProviderConfig]
+        | str
+    ):  # fmt: skip
         """Load the turn and its history, mark it running, and build the asker's context.
         Returns an error message if the turn cannot run."""
         async with self.runtime.db.sessionmaker() as db:
@@ -183,7 +221,14 @@ class AssistantActivities:
                     )
                 ).scalars()
             )  # fmt: skip
+            try:
+                config = await self._config(db, org)
+            except providers.ProviderError as exc:
+                await db.commit()
+                return str(exc)
             known = self._instance_secrets()
+            if config.api_key:
+                known.append(config.api_key)
             try:
                 resolved = await variables.resolve(
                     db, self.runtime.settings, org, conv.environment_id
@@ -202,7 +247,7 @@ class AssistantActivities:
                 conversation_id=conv.id, turn_id=turn.id,
             )  # fmt: skip
             await db.commit()
-        return turn, conv, tctx, messages, known
+        return turn, conv, tctx, messages, known, config
 
     @staticmethod
     def _fit(messages: list[providers.Message], system: str) -> list[providers.Message]:
@@ -266,7 +311,7 @@ class AssistantActivities:
             return "gone"
         if isinstance(prepared, str):
             return await self._fail(org, turn_id, prepared)
-        _, _, tctx, messages, known = prepared
+        _, _, tctx, messages, known, config = prepared
         marker = prompt.new_marker()
         system = prompt.assistant_system(tctx.project_slug, tctx.env_name, marker)
         specs = [t.spec() for t in tools.available(tctx.ctx)]
@@ -279,14 +324,14 @@ class AssistantActivities:
             redactions += n
             clean.append(providers.Message(m.role, text))
         messages = clean
-        provider: str = settings.ai_provider
+        provider: str = config.provider
         model: str | None = None
         text = ""
         try:
             for step in range(MAX_STEPS):
                 messages = self._fit(messages, system)
                 sent += len(system) + sum(len(m.text) for m in messages)
-                reply = await providers.chat(settings, system, messages, specs)
+                reply = await providers.chat(settings, system, messages, specs, config)
                 provider, model, text = reply.provider, reply.model, reply.text
                 if not reply.tool_calls:
                     break
