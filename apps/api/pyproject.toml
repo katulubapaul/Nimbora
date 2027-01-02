@@ -102,7 +102,7 @@ include_external_packages = true
 name = "Layered architecture: main -> api -> modules -> core"
 type = "layers"
 layers = [
-    "nimbora.main | nimbora.worker | nimbora.agent",
+    "nimbora.main | nimbora.worker | nimbora.agent | nimbora.admin",
     "nimbora.api",
     "nimbora.modules",
     "nimbora.core",

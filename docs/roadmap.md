@@ -141,5 +141,8 @@ Planned for the whole phase:
 - 7a (done): the **`nimbora` CLI** (`apps/cli`) for builds, deployments, rollbacks, status,
   logs, and variables with an API token, and the **published OpenAPI document**
   (`docs/api/openapi.json`, checked in CI).
+- v0.1.0 readiness (done): operator password reset (`python -m nimbora.admin`), an
+  operations guide (keys, backup, restore, upgrade) with a tested backup and restore, a
+  changelog, and a release workflow that publishes images to ghcr.io on a version tag.
 - Azure and Google Cloud providers, public SDK, webhooks/plugins, policy-as-code.
 - Helm chart, HA guide, backup/restore tooling, SBOM + image signing, external security review.

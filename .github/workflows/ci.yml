@@ -265,6 +265,13 @@ jobs:
             -H 'content-type: application/json' -d '{"slug":"web","name":"Web"}'
           curl -fsS http://127.0.0.1:8000/api/v1/orgs/ci/audit-events -H "authorization: Bearer $TOKEN" \
             | grep -q project.create
+          # Operator password reset inside the API container: old session out, new password in.
+          echo 'ci reset passphrase 123' | docker compose -f deploy/compose/docker-compose.yml \
+            exec -T api python -m nimbora.admin reset-password ci@example.com
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/me -H "authorization: Bearer $TOKEN")" = 401
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/auth/login -H 'content-type: application/json' \
+            -d '{"email":"ci@example.com","password":"ci reset passphrase 123"}' \
+            | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
           # Source → detection → confirm → build (rootless BuildKit) → pull and run the image.
           API=http://127.0.0.1:8000/api/v1/orgs/ci/projects/web
           AUTH="authorization: Bearer $TOKEN"

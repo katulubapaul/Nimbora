@@ -87,6 +87,10 @@ Its tests: `cd apps/cli && uv run pytest`; `apps/api/tests/integration/test_cli.
 against the real API. After changing the API, regenerate the published OpenAPI document with
 `cd apps/api && uv run python scripts/export_openapi.py` (a unit test fails when it is stale).
 
+## Operating an instance
+
+Keys, backups, restores, upgrades, and password resets: [../operations.md](../operations.md).
+
 ## Configuration reference (API)
 
 All settings are environment variables prefixed with `NIMBORA_`. Lists are comma-separated.

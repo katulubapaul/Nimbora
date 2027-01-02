@@ -196,6 +196,43 @@ async def change_password(
     )  # fmt: skip
 
 
+async def operator_reset_password(
+    db: AsyncSession, *, email: str, new_password: str, revoke_tokens: bool
+) -> tuple[int, int]:
+    """Set a user's password from the instance's shell (no email delivery yet, so this is how
+    a locked-out user gets back in). Signs them out everywhere; optionally revokes their API
+    tokens too (for a compromised account). Returns (sessions, tokens) revoked. The caller
+    commits."""
+    user = await find_user_by_email(db, email)
+    if user is None:
+        raise NotFoundError("No user with that email address.")
+    if reason := passwords.policy_violation(new_password, email=user.email):
+        raise PasswordPolicyError(reason)
+    user.password_hash = await passwords.hash_password(new_password)
+    now = utcnow()
+    sessions = await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    tokens = 0
+    if revoke_tokens:
+        result = await db.execute(
+            update(ApiToken)
+            .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        tokens = int(result.rowcount or 0)  # type: ignore[attr-defined]
+    audit.record(
+        db, meta=RequestMeta(request_id=None, ip=None, user_agent=None),
+        actor=Actor(type="system"), action="user.password_reset", target_type="user",
+        target_id=user.id,
+        metadata={"via": "operator", "sessions_revoked": int(sessions.rowcount or 0),  # type: ignore[attr-defined]
+                  "tokens_revoked": tokens},
+    )  # fmt: skip
+    return int(sessions.rowcount or 0), tokens  # type: ignore[attr-defined]
+
+
 # --- external identities (GitHub sign-in, Phase 3d) --------------------------------------
 
 

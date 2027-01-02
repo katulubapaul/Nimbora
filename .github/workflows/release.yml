@@ -1,0 +1,70 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 publishes the API, worker, and web images to GitHub Container
+# Registry (ghcr.io/<owner>/nimbora-{api,worker,web}:<version>) and creates a draft GitHub
+# release with the matching CHANGELOG section. The tag must match the version in every package.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Publish images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the draft release
+      packages: write # ghcr.io
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag matches every package version and has a changelog section
+        run: |
+          V="${TAG#v}"
+          grep -q "^version = \"$V\"$" apps/api/pyproject.toml
+          grep -q "^version = \"$V\"$" apps/cli/pyproject.toml
+          grep -q "\"version\": \"$V\"," apps/web/package.json
+          grep -q "^## \[$V\]" CHANGELOG.md
+          awk -v v="$V" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > /tmp/notes.md
+          test -s /tmp/notes.md
+      - name: Build
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "REPO=ghcr.io/$OWNER" >> "$GITHUB_ENV"
+          V="${TAG#v}"
+          docker build --label org.opencontainers.image.version="$V" \
+            --label org.opencontainers.image.source="https://github.com/${{ github.repository }}" \
+            -t ghcr.io/$OWNER/nimbora-api:$V apps/api
+          docker build --target worker --label org.opencontainers.image.version="$V" \
+            --label org.opencontainers.image.source="https://github.com/${{ github.repository }}" \
+            -t ghcr.io/$OWNER/nimbora-worker:$V apps/api
+          docker build --label org.opencontainers.image.version="$V" \
+            --label org.opencontainers.image.source="https://github.com/${{ github.repository }}" \
+            -t ghcr.io/$OWNER/nimbora-web:$V apps/web
+      - name: Images run as non-root
+        run: |
+          V="${TAG#v}"
+          for img in api worker web; do
+            u=$(docker image inspect -f '{{.Config.User}}' "$REPO/nimbora-$img:$V")
+            echo "$img: $u"; test -n "$u"; test "$u" != root; test "$u" != 0
+          done
+      - name: Push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="${TAG#v}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for img in api worker web; do docker push "$REPO/nimbora-$img:$V"; done
+          docker logout ghcr.io
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$TAG" --draft --title "Nimbora $TAG" --notes-file /tmp/notes.md \
+            --repo "${{ github.repository }}"

@@ -13,13 +13,12 @@ checks, policy enforcement, audit logging, and human approval for sensitive oper
 
 ## Project status
 
-**Early development. Phases 1–3 are complete: accounts (email or GitHub sign-in), organizations, roles,
-projects, environments, API tokens, an audit log, GitHub App connection, archive uploads,
-automatic detection of how an app should be built and run, container image builds with rootless
-BuildKit, and deployments of those images to the local Docker host with rollbacks and approvals.
-Phase 4 adds AWS (tested against emulators only), Phase 5a environment variables and
-secrets, Phase 5b custom domains with HTTPS on AWS, Phase 5c logs and metrics, Phase 5d alerts, Phase 5e image scanning, and Phase 5f costs. Locally deployed apps are served over plain HTTP at `*.apps.localhost:8080`.**
-See the [roadmap](docs/roadmap.md).
+**Version 0.1.0 (preview).** Phases 1–6 and the CLI are built. Running on a single Docker
+host is tested end to end in CI on every change; GitHub, AWS, alerts, and the AI features work
+against emulators and fake services but have not been verified against the real services yet,
+so they are marked experimental. See [CHANGELOG.md](CHANGELOG.md) for the details and known
+limitations, [docs/operations.md](docs/operations.md) for keys, backups, upgrades, and password
+resets, and [docs/screenshots](docs/screenshots/README.md) for what it looks like.
 
 | Works today | Not built yet |
 |---|---|
@@ -80,6 +79,7 @@ docs/            Requirements, architecture, data model, API contracts, security
 
 ## Documentation
 
+- [Changelog](CHANGELOG.md) and [operations guide](docs/operations.md)
 - [Product requirements](docs/product/requirements.md)
 - [Architecture overview](docs/architecture/overview.md), [data model](docs/architecture/data-model.md),
   [API contracts](docs/architecture/api-contracts.md)
