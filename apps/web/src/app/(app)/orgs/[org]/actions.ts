@@ -338,7 +338,7 @@ export async function confirmSpec(
   );
   if (!result.ok) return fromApiError(result.error);
   refresh(org);
-  return success("Confirmed. Builds will use this configuration (Phase 3b).");
+  return success("Confirmed. Builds will use this configuration.");
 }
 
 // --- builds (Phase 3b) --------------------------------------------------------------------------

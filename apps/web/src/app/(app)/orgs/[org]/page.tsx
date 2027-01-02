@@ -54,7 +54,7 @@ export default async function ProjectsPage({ params }: PageProps<"/orgs/[org]">)
             <CardDescription>
               {me.ui_mode === "simple"
                 ? "A project is one app or service, such as your website or API."
-                : "Groups environments (and, from Phase 3, source, builds, and releases)."}
+                : "Groups its source, builds, environments, and releases."}
             </CardDescription>
           </CardHeader>
           <CardContent>
