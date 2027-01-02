@@ -14,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nimbora.core.db import Base, CreatedAtMixin, IdMixin, TimestampMixin
@@ -30,6 +31,8 @@ class Organization(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(100))
     # Phase 6: may Nimbora send this organization's failure details to the AI provider?
     ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Phase 6c: assistant proposal kinds applied without a person's approval (low-risk only).
+    ai_auto_approve: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
 
 
 class Membership(IdMixin, TimestampMixin, Base):

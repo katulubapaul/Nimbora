@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from nimbora.core.app_sizes import SIZES
 from nimbora.core.db import utcnow
 from nimbora.core.deps import set_tenant
 from nimbora.core.env_names import DATABASE_NAMES
@@ -208,7 +209,9 @@ class DeploymentActivities:
                 release.image_ref, release.image_digest, release.port, release.version,
             )  # fmt: skip
             env = await self._variables(db, d)
+            size, tasks, _ = await projects.app_size(db, d.org_id, d.environment_id)
             await db.commit()
+        cpu, memory = SIZES.get(size, SIZES["small"])
         if target.database is not None:
             clash = sorted(set(env.all()) & DATABASE_NAMES)
             if clash:
@@ -264,12 +267,12 @@ class DeploymentActivities:
                     name=target.database.name, username=target.database.username,
                     secret_arn=target.database.secret_arn,
                 ) if target.database else None,
-                variables=env.plain, secret_refs=secret_refs,
+                variables=env.plain, secret_refs=secret_refs, cpu=cpu, memory=memory,
             )  # fmt: skip
             await asyncio.to_thread(
                 aws_ecs.update_service, ecs, cluster=target.cluster_arn,
                 service=target.service_name, task_definition=task_definition,
-                target_group_arn=target.target_group_arn, port=port,
+                target_group_arn=target.target_group_arn, port=port, desired_count=tasks,
             )  # fmt: skip
         except aws_ecs.EcsError as exc:
             raise user_error(str(exc)) from exc

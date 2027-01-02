@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { ActionForm, Field } from "@/components/form";
+import { ActionForm, CheckboxGroup, Field } from "@/components/form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { seg } from "@/lib/api/client";
 import { assistantStatusSchema } from "@/lib/api/schemas";
 import { requireOrg, requireUser } from "@/lib/api/server";
 
-import { setAiEnabled, updateOrg } from "../actions";
+import { setAiEnabled, setAutoApprove, updateOrg } from "../actions";
+import { autoApproveKinds } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "Organization settings" };
 
@@ -65,6 +66,23 @@ export default async function OrgSettingsPage({ params }: PageProps<"/orgs/[org]
           )}
         </CardContent>
       </Card>
+      {ai.ok && ai.data.configured && (
+        <Card className="max-w-xl">
+          <CardHeader>
+            <CardTitle>Assistant proposals</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <p>
+              By default a person approves every change the assistant proposes. You can let these low-risk kinds apply at
+              once when the person who asked may make them. They never apply automatically in protected environments, and
+              database or size changes always need a person.
+            </p>
+            <ActionForm action={setAutoApprove.bind(null, org.slug)} submitLabel="Save">
+              <CheckboxGroup name="kinds" legend="Apply without approval" options={autoApproveKinds} defaultValues={org.ai_auto_approve} />
+            </ActionForm>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

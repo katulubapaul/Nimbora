@@ -340,7 +340,16 @@ Alert rules gained the metrics `cost` (month-to-date, environments on AWS) and
 | POST | `{E}/proposals/{id}/reject` | same | nothing changes |
 
 Proposal kinds: `set_variable` (`variables:write`), `delete_variable` (`variables:write`),
-`rollback` (`deployment:write`), `database_size` (`infra:write`).
+`rollback` (`deployment:write`), `database_size` (`infra:write`), and from 6c
+`create_alert_rule` (`alerts:write`) and `app_size` (`infra:write`). Proposals carry
+`auto_approved`.
+
+## Phase 6c (implemented): app sizes and auto-approval
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| PATCH | `/orgs/{org}/projects/{p}/environments/{env}` | `environment:write`, plus `infra:write` for `app_size` / `app_tasks` | `app_size` (`small`, `medium`, `large`, `xlarge`), `app_tasks` (1–4): ECS only, from the next deployment |
+| PATCH | `/orgs/{org}` | `org:write` | `{ai_auto_approve: [...]}` from `create_alert_rule`, `set_variable`, `delete_variable`, `rollback` (anything else is `422`); audited |
 
 ### Phase 6–7
  AI conversations, outgoing event webhooks. Specified in each phase's spec.

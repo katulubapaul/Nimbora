@@ -186,3 +186,20 @@ def test_prompt_budget_drops_history_then_shortens_results() -> None:
     assert out[2].text == "[removed to save space]"
     assert out[4].text == big
     assert sum(len(m.text) for m in out) <= prompt.MAX_CHAT_PROMPT_CHARS
+
+
+def test_auto_approval_never_covers_costly_kinds() -> None:
+    from nimbora.core import app_sizes
+    from nimbora.modules.assistant.kinds import AUTO_APPROVABLE, KIND_PERMISSION
+
+    assert set(KIND_PERMISSION) >= AUTO_APPROVABLE
+    assert not AUTO_APPROVABLE & {"database_size", "app_size"}
+    proposed = {
+        n.removeprefix("propose_") for n, t in tools.REGISTRY.items() if t.kind == "propose"
+    }
+    assert {"alert_rule" if k == "create_alert_rule" else k for k in KIND_PERMISSION} == proposed
+    # Every size is a valid Fargate CPU/memory pair.
+    fargate = {256: {512, 1024, 2048}, 512: {1024, 2048, 3072, 4096},
+               1024: set(range(2048, 8193, 1024)), 2048: set(range(4096, 16385, 1024))}  # fmt: skip
+    assert all(mem in fargate[cpu] for cpu, mem in app_sizes.SIZES.values())
+    assert app_sizes.describe("medium", 2) == "medium (0.5 vCPU, 1024 MiB) x 2"

@@ -168,6 +168,20 @@ async def environment_names(
     return (row[0], row[1]) if row else None
 
 
+async def app_size(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> tuple[str, int, bool]:
+    """(size, tasks, protected) of an environment (defaults if it is gone)."""
+    row = (
+        await db.execute(
+            select(Environment.app_size, Environment.app_tasks, Environment.protected).where(
+                Environment.org_id == org_id, Environment.id == environment_id
+            )
+        )
+    ).one_or_none()
+    return (row[0], int(row[1]), bool(row[2])) if row else ("small", 1, False)
+
+
 async def lock_environment(db: AsyncSession, ctx: OrgContext, environment_id: uuid.UUID) -> None:
     """Serialize operations on one environment (e.g. deployments) for this transaction."""
     await db.execute(

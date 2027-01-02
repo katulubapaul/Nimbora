@@ -31,19 +31,19 @@ export const roadmap: readonly Phase[] = [
     number: 4,
     title: "AWS infrastructure",
     summary: "Role-based AWS connection, OpenTofu plans with approval, app management.",
-    status: "next",
+    status: "done",
   },
   {
     number: 5,
     title: "Operate",
     summary: "Logs, metrics, alerts, domains and HTTPS, scanning, secrets, cost.",
-    status: "planned",
+    status: "done",
   },
   {
     number: 6,
     title: "AI agents",
     summary: "Assistants that analyze and propose; every change still needs approval.",
-    status: "planned",
+    status: "next",
   },
   {
     number: 7,

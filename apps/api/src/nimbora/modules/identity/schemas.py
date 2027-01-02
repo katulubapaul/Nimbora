@@ -19,7 +19,7 @@ Password = Annotated[str, StringConstraints(min_length=1, max_length=256)]
 class Principal:
     """The authenticated caller of a request."""
 
-    kind: Literal["session", "api_token"]
+    kind: Literal["session", "api_token", "agent"]  # agent: the assistant, for a user
     user_id: uuid.UUID
     credential_id: uuid.UUID  # session ID or API token ID
     token_org_id: uuid.UUID | None = None
@@ -32,6 +32,8 @@ class Principal:
     def actor(self) -> Actor:
         if self.kind == "api_token":
             return Actor(type="api_token", id=self.credential_id, on_behalf_of_user_id=self.user_id)
+        if self.kind == "agent":
+            return Actor(type="agent", id=self.credential_id, on_behalf_of_user_id=self.user_id)
         return Actor(type="user", id=self.user_id)
 
 

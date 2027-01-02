@@ -52,6 +52,7 @@ def _org_out(org: Organization, role: Role, permissions: frozenset[Permission]) 
         role=role,
         permissions=sorted(permissions),
         ai_enabled=org.ai_enabled,
+        ai_auto_approve=list(org.ai_auto_approve or []),
         created_at=org.created_at,
     )
 
@@ -172,7 +173,7 @@ async def get_org(db: AsyncSession, ctx: OrgContext) -> OrgOut:
 
 async def update_org(
     db: AsyncSession, ctx: OrgContext, *, name: str | None, meta: RequestMeta,
-    ai_enabled: bool | None = None,
+    ai_enabled: bool | None = None, ai_auto_approve: list[str] | None = None,
 ) -> OrgOut:  # fmt: skip
     org = await db.get(Organization, ctx.org_id)
     if org is None:  # pragma: no cover
@@ -182,13 +183,24 @@ async def update_org(
         org.name, changed["name"] = name, True
     if ai_enabled is not None and ai_enabled != org.ai_enabled:
         org.ai_enabled, changed["ai_enabled"] = ai_enabled, ai_enabled
+    if ai_auto_approve is not None:
+        kinds = sorted(set(ai_auto_approve))
+        if kinds != sorted(org.ai_auto_approve or []):
+            org.ai_auto_approve, changed["ai_auto_approve"] = kinds, kinds
     if changed:
         audit.record(
             db, meta=meta, actor=ctx.principal.actor(), action="org.update", org_id=ctx.org_id,
             target_type="organization", target_id=ctx.org_id,
-            metadata={"fields": sorted(changed), "ai_enabled": changed.get("ai_enabled")},
+            metadata={"fields": sorted(changed), "ai_enabled": changed.get("ai_enabled"),
+                      "ai_auto_approve": changed.get("ai_auto_approve")},
         )  # fmt: skip
     return org_out_for(ctx, org)
+
+
+async def ai_auto_approve(db: AsyncSession, org_id: uuid.UUID) -> frozenset[str]:
+    """Proposal kinds the organization lets the assistant apply without approval."""
+    org = await db.get(Organization, org_id)
+    return frozenset(org.ai_auto_approve or []) if org else frozenset()
 
 
 async def ai_enabled(db: AsyncSession, org_id: uuid.UUID) -> bool:

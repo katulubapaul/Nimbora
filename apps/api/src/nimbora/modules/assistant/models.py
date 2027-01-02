@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -21,7 +22,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from nimbora.core.db import Base, CreatedAtMixin, IdMixin, TimestampMixin
 
 TURN_STATUSES = "status IN ('queued', 'running', 'succeeded', 'failed')"
-PROPOSAL_KINDS = "kind IN ('set_variable', 'delete_variable', 'rollback', 'database_size')"
+PROPOSAL_KINDS = (
+    "kind IN ('set_variable', 'delete_variable', 'rollback', 'database_size', "
+    "'create_alert_rule', 'app_size')"
+)
 PROPOSAL_STATUSES = "status IN ('open', 'approved', 'rejected')"
 
 
@@ -150,4 +154,6 @@ class Proposal(IdMixin, CreatedAtMixin, Base):
         Uuid, ForeignKey("users.id", ondelete="SET NULL")
     )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Applied under the organization's auto-approval policy instead of by a person.
+    auto_approved: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

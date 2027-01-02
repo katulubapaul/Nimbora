@@ -271,3 +271,6 @@ an alert rule on the environment: **Cost this month above** a threshold.
 41. An approved `database_size` proposal creates a plan that, once approved, resizes the RDS
     instance (moto accepted the change; real RDS may take several minutes and briefly
     interrupt connections for single-AZ instances).
+42. An environment set to `medium` with 2 tasks runs two 0.5 vCPU / 1 GiB tasks after the next
+    deployment, both healthy behind the load balancer (moto only checked the task definition
+    and the desired count).

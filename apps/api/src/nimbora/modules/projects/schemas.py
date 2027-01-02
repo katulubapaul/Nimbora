@@ -4,8 +4,9 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from nimbora.core.app_sizes import MAX_TASKS, AppSize
 from nimbora.modules.orgs.schemas import Name, Slug
 
 EnvironmentKind = Literal["production", "staging", "preview", "development"]
@@ -53,6 +54,9 @@ class EnvironmentUpdateIn(BaseModel):
     kind: EnvironmentKind | None = None
     protected: bool | None = None
     block_critical: bool | None = None
+    # ECS Fargate only; changing them needs infra:write (they change the AWS bill).
+    app_size: AppSize | None = None
+    app_tasks: Annotated[int, Field(ge=1, le=MAX_TASKS)] | None = None
 
 
 class EnvironmentOut(BaseModel):
@@ -64,5 +68,7 @@ class EnvironmentOut(BaseModel):
     kind: EnvironmentKind
     protected: bool
     block_critical: bool
+    app_size: AppSize = "small"
+    app_tasks: int = 1
     created_at: datetime
     updated_at: datetime

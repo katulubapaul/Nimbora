@@ -24,6 +24,7 @@ from nimbora.core.errors import (
     ServiceUnavailableError,
 )
 from nimbora.core.temporal import TemporalConnection
+from nimbora.modules.assistant.apply import apply
 from nimbora.modules.assistant.kinds import KIND_PERMISSION
 from nimbora.modules.assistant.models import Conversation, Proposal, Turn
 from nimbora.modules.assistant.schemas import (
@@ -38,14 +39,9 @@ from nimbora.modules.assistant.schemas import (
 from nimbora.modules.assistant.service import model_name
 from nimbora.modules.assistant.workflow_types import TurnRef
 from nimbora.modules.audit import service as audit
-from nimbora.modules.deployments import service as deployments
-from nimbora.modules.infra import service as infra
-from nimbora.modules.infra.schemas import PostgresPlanIn
 from nimbora.modules.orgs import service as orgs
 from nimbora.modules.orgs.schemas import OrgContext
 from nimbora.modules.projects import service as projects
-from nimbora.modules.variables import service as variables
-from nimbora.modules.variables.schemas import VariableIn
 
 MAX_CONVERSATIONS_LISTED = 50
 
@@ -74,6 +70,7 @@ def _proposal_out(p: Proposal) -> ProposalOut:
         permission=KIND_PERMISSION[p.kind].value, result=p.result or {}, error=p.error,
         proposed_for_user_id=p.proposed_for_user_id, decided_by_user_id=p.decided_by_user_id,
         decided_at=p.decided_at, expires_at=p.expires_at, created_at=p.created_at,
+        auto_approved=p.auto_approved,
     )  # fmt: skip
 
 
@@ -276,48 +273,6 @@ async def list_proposals(
     return ProposalsOut(proposals=[_proposal_out(p) for p in rows])
 
 
-async def _apply(
-    db: AsyncSession, ctx: OrgContext, p: Proposal, *, project_slug: str, env_name: str,
-    settings: Settings, meta: RequestMeta, temporal: TemporalConnection,
-) -> dict[str, str]:  # fmt: skip
-    """Run the change as the approver, through the normal service (which commits)."""
-    payload = p.payload
-    if p.kind == "set_variable":
-        name = str(payload["name"])
-        current = await variables.current(db, ctx.org_id, p.environment_id, name)
-        if current is not None and current[0]:  # a person made it a secret meanwhile
-            raise ConflictError(f"{name} is now a secret; the proposal would overwrite it.")
-        await variables.set_variable(
-            db, ctx, project_slug=project_slug, env_name=env_name, name=name,
-            body=VariableIn(value=str(payload["value"]), secret=False), settings=settings,
-            meta=meta,
-        )  # fmt: skip
-        return {}
-    if p.kind == "delete_variable":
-        await variables.delete_variable(
-            db, ctx, project_slug=project_slug, env_name=env_name, name=str(payload["name"]),
-            meta=meta,
-        )  # fmt: skip
-        return {}
-    if p.kind == "rollback":
-        d = await deployments.request_deployment(
-            db, ctx, project_slug=project_slug, env_name=env_name, build_id=None,
-            release_id=uuid.UUID(str(payload["release_id"])), settings=settings,
-            temporal=temporal, meta=meta,
-        )  # fmt: skip
-        return {"deployment_id": str(d.id), "deployment_status": d.status}
-    plan = await infra.request_postgres_plan(
-        db, ctx,
-        PostgresPlanIn(
-            project=project_slug, environment=env_name,
-            instance_class=payload["instance_class"], storage_gb=int(payload["storage_gb"]),
-            engine_version=payload["engine_version"],
-        ),
-        meta=meta, temporal=temporal,
-    )  # fmt: skip
-    return {"plan_id": str(plan.id)}
-
-
 async def decide(
     db: AsyncSession, ctx: OrgContext, *, project_slug: str, env_name: str,
     proposal_id: uuid.UUID, approve: bool, settings: Settings, meta: RequestMeta,
@@ -361,7 +316,7 @@ async def decide(
     await db.flush()
     # The change and the decision commit together (the service commits its own transaction).
     try:
-        result = await _apply(
+        result = await apply(
             db, ctx, p, project_slug=project_slug, env_name=env_name, settings=settings,
             meta=meta, temporal=temporal,
         )  # fmt: skip
