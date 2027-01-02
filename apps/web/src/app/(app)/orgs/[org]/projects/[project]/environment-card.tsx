@@ -130,6 +130,14 @@ export async function EnvironmentDeployments({
         >
           Logs, metrics, and alerts
         </Link>
+        {org.permissions.includes("logs:read") && (
+          <>
+            {" · "}
+            <Link href={`/orgs/${org.slug}/projects/${projectSlug}/environments/${env.name}/assistant`} className="underline">
+              Assistant
+            </Link>
+          </>
+        )}
       </p>
       {status.target === "site" && (
         <p className="text-muted-foreground">

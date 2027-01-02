@@ -324,5 +324,23 @@ Alert rules gained the metrics `cost` (month-to-date, environments on AWS) and
 | GET | `/orgs/{org}/projects/{p}/{builds\|deployments}/{id}/explanation` | `project:read` | the latest `{id, status, content, provider, model, input_chars, redactions, error, created_at, finished_at}`; `404` if none |
 | POST | same | `deployment:write` | `202`; `409` if AI is off for the organization, the target did not fail, or one is running; `429` over the hourly limit; `503` if no provider is configured |
 
+## Phase 6b (implemented): environment assistant
+
+`{E}` is `/orgs/{org}/projects/{p}/environments/{env}/assistant`.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `{E}/conversations` | `logs:read` | `{conversations: [{id, title, created_by_user_id, created_at, updated_at}]}`, newest first, at most 50 |
+| POST | `{E}/conversations` | `deployment:write` | `{question}` (1–2000 chars); `202` with the conversation; `409` if AI is off; `429` over `AI_ASSISTANT_TURNS_PER_HOUR`; `503` if no provider is configured |
+| GET | `{E}/conversations/{id}` | `logs:read` | `{..., turns: [{id, question, status, answer, tool_calls: [{name, kind, arguments, ok, summary, proposal_id}], provider, model, input_chars, redactions, error, ...}], proposals: [...]}` |
+| POST | `{E}/conversations/{id}/turns` | `deployment:write` | `{question}`; `202`; `409` while the last question is being answered |
+| DELETE | `{E}/conversations/{id}` | `deployment:write` | `204`; removes its turns and proposals (audited) |
+| GET | `{E}/proposals[?open=true]` | `logs:read` | `{proposals: [{id, kind, payload, reason, status (open, approved, rejected, expired), permission, result, error, expires_at, ...}]}` |
+| POST | `{E}/proposals/{id}/approve` | signed-in session + the proposal's `permission` | runs the change as the approver; `result` holds `deployment_id` or `plan_id`; if the change fails its checks the error is returned and stored and the proposal stays open; `409` if decided or expired |
+| POST | `{E}/proposals/{id}/reject` | same | nothing changes |
+
+Proposal kinds: `set_variable` (`variables:write`), `delete_variable` (`variables:write`),
+`rollback` (`deployment:write`), `database_size` (`infra:write`).
+
 ### Phase 6–7
  AI conversations, outgoing event webhooks. Specified in each phase's spec.

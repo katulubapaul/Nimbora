@@ -120,9 +120,15 @@ Planned for the whole phase:
   secrets removed before sending; the model has no tools. Tested against a fake provider, so
   the quality of real answers is not tested.
 
-- Model provider abstraction (Bedrock first), tool registry with read/propose classes.
-- Assistant plus deployment, infrastructure, security, troubleshooting, and cost agents.
-- Redaction, AI opt-out, conversation audit.
+- 6b (done): an **assistant per environment** with a tool registry (`read` and `propose`). It
+  reads status, releases, variables (no secret values), logs, metrics, alerts, scans, costs,
+  and the database with the asker's permissions, and proposes variable changes, rollbacks, and
+  database sizes. A person approves each proposal; the change then runs through the normal
+  code and audit. Tested against a fake model with scripted tool calls, so how well real
+  models use the tools is not tested.
+
+- Later: more proposal kinds (alert rules, scaling), org policies for auto-approving low-risk
+  proposals (ADR-0003), provider settings per organization.
 
 ## Phase 7: Expand and harden
 

@@ -265,3 +265,9 @@ an alert rule on the environment: **Cost this month above** a threshold.
     later shows amounts that match Cost Explorer grouped by the tag; the ECS task cost appears
     under its environment after a service replan.
 39. A budget rule below the month-to-date amount fires at the next alert check.
+40. With `AI_PROVIDER=bedrock` and a model that supports tool use in the Converse API, the
+    assistant calls tools (the turn lists them) and proposals appear; Bedrock accepts the
+    tool-result messages Nimbora sends (tested only with botocore's stubber).
+41. An approved `database_size` proposal creates a plan that, once approved, resizes the RDS
+    instance (moto accepted the change; real RDS may take several minutes and briefly
+    interrupt connections for single-AZ instances).

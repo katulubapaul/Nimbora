@@ -712,3 +712,61 @@ export const explanationSchema = z.object({
   created_at: timestamp,
   finished_at: timestamp.nullable(),
 });
+
+// --- environment assistant (Phase 6b) ----------------------------------------------------------
+
+export const toolCallSchema = z.object({
+  name: z.string(),
+  kind: z.enum(["read", "propose"]).nullable(),
+  arguments: z.record(z.string(), z.unknown()),
+  ok: z.boolean(),
+  summary: z.string(),
+  proposal_id: z.string().nullable().optional(),
+});
+export const turnSchema = z.object({
+  id: z.string(),
+  question: z.string(),
+  status: z.enum(["queued", "running", "succeeded", "failed"]),
+  answer: z.string().nullable(),
+  tool_calls: z.array(toolCallSchema),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  input_chars: z.number(),
+  redactions: z.number(),
+  error: z.string().nullable(),
+  requested_by_user_id: z.string().nullable(),
+  created_at: timestamp,
+  finished_at: timestamp.nullable(),
+});
+export const proposalSchema = z.object({
+  id: z.string(),
+  conversation_id: z.string(),
+  turn_id: z.string(),
+  kind: z.enum(["set_variable", "delete_variable", "rollback", "database_size"]),
+  payload: z.record(z.string(), z.unknown()),
+  reason: z.string(),
+  status: z.enum(["open", "approved", "rejected", "expired"]),
+  permission: z.string(),
+  result: z.record(z.string(), z.unknown()),
+  error: z.string().nullable(),
+  proposed_for_user_id: z.string().nullable(),
+  decided_by_user_id: z.string().nullable(),
+  decided_at: timestamp.nullable(),
+  expires_at: timestamp,
+  created_at: timestamp,
+});
+const conversationSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  created_by_user_id: z.string().nullable(),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+export const conversationSchema = conversationSummarySchema.extend({
+  turns: z.array(turnSchema),
+  proposals: z.array(proposalSchema),
+});
+export const conversationsSchema = z.object({ conversations: z.array(conversationSummarySchema) });
+export const proposalsSchema = z.object({ proposals: z.array(proposalSchema) });
+export type Turn = z.infer<typeof turnSchema>;
+export type Proposal = z.infer<typeof proposalSchema>;

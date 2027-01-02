@@ -32,7 +32,7 @@ from nimbora.modules.projects import service as projects
 Target = Literal["build", "deployment"]
 
 
-def _model(settings: Settings) -> str | None:
+def model_name(settings: Settings) -> str | None:
     if settings.ai_provider == "bedrock":
         return settings.ai_bedrock_model_id
     if settings.ai_provider == "openai":
@@ -46,7 +46,7 @@ async def status(db: AsyncSession, ctx: OrgContext, settings: Settings) -> Assis
     reason = problem or (
         None if enabled else "An admin has not turned on AI for this organization."
     )
-    model = None if problem else _model(settings)
+    model = None if problem else model_name(settings)
     return AssistantStatusOut(
         available=problem is None and enabled,
         configured=problem is None,
@@ -148,7 +148,7 @@ async def request(
     audit.record(
         db, meta=meta, actor=ctx.principal.actor(), action="ai.explain", org_id=ctx.org_id,
         target_type=target, target_id=target_id,
-        metadata={"provider": settings.ai_provider, "model": _model(settings)},
+        metadata={"provider": settings.ai_provider, "model": model_name(settings)},
     )  # fmt: skip
     out = _out(row)
     await db.commit()

@@ -137,8 +137,8 @@ class ObserveActivities:
                 "window": _WINDOWS.get(req.window_seconds, "1h"),
                 "series": [asdict(s) for s in series], "current": None}  # fmt: skip
 
-    @activity.defn(name=ACT_READ)
-    async def read(self, req: ReadRequest) -> str:
+    async def collect(self, req: ReadRequest) -> dict[str, Any]:
+        """One read, returned (the assistant's tools call this directly on the worker)."""
         org, env = uuid.UUID(req.org_id), uuid.UUID(req.environment_id)
         async with self.runtime.db.sessionmaker() as db:
             await set_tenant(db, org)
@@ -153,6 +153,11 @@ class ObserveActivities:
             await db.commit()
         if not result:
             result = await (self._aws(req, target) if target else self._local(req, container))
+        return result
+
+    @activity.defn(name=ACT_READ)
+    async def read(self, req: ReadRequest) -> str:
+        result = await self.collect(req)
         path = self.runtime.artifacts.path_for(req.result_key)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f".{path.name}.tmp")

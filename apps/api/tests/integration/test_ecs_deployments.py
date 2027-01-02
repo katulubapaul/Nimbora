@@ -108,6 +108,7 @@ class E:
     rollouts: Rollouts
     temporal: Any = None
     task_queue: str = ""
+    llm: Any = None  # a FakeLlm (the assistant's model), off until a test enables AI
 
     async def settle(self, plan_id: str, until: tuple[str, ...] = DONE) -> dict[str, Any]:
         for _ in range(3000):

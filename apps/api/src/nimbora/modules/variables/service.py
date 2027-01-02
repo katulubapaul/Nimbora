@@ -94,6 +94,22 @@ async def list_variables(
     )
 
 
+async def current(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID, name: str
+) -> tuple[bool, str | None] | None:
+    """(secret, plain value) of one variable, or None. Never decrypts."""
+    row = (
+        await db.execute(
+            select(EnvironmentVariable.secret, EnvironmentVariable.value).where(
+                EnvironmentVariable.org_id == org_id,
+                EnvironmentVariable.environment_id == environment_id,
+                EnvironmentVariable.name == name,
+            )
+        )
+    ).one_or_none()
+    return (bool(row[0]), None if row[0] else row[1]) if row else None
+
+
 async def set_variable(
     db: AsyncSession, ctx: OrgContext, *, project_slug: str, env_name: str, name: str,
     body: VariableIn, settings: Settings, meta: RequestMeta,

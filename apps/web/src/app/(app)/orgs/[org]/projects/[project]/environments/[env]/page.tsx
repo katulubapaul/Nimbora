@@ -53,6 +53,13 @@ export default async function EnvironmentObservePage({
           / {env}
         </p>
         <h2 className="font-heading text-xl font-semibold">Logs and metrics</h2>
+        {org.permissions.includes("logs:read") && (
+          <p className="text-sm">
+            <Link href={`/orgs/${org.slug}/projects/${project}/environments/${env}/assistant`} className="underline">
+              Ask the assistant about this environment
+            </Link>
+          </p>
+        )}
       </div>
 
       <section className="space-y-3" aria-labelledby="metrics-heading">

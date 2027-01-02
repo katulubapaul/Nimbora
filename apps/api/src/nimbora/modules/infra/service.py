@@ -502,6 +502,21 @@ async def has_database(db: AsyncSession, org_id: uuid.UUID, environment_id: uuid
     return await _env_stack(db, org_id, environment_id, "postgres") is not None
 
 
+async def database_summary(
+    db: AsyncSession, org_id: uuid.UUID, environment_id: uuid.UUID
+) -> dict[str, object] | None:
+    """The environment's database as last applied (None if it has none)."""
+    stack = await _env_stack(db, org_id, environment_id, "postgres")
+    if stack is None:
+        return None
+    spec = stack.spec or {}
+    return {
+        "status": stack.status, "region": stack.region,
+        "instance_class": spec.get("instance_class"), "storage_gb": spec.get("storage_gb"),
+        "engine_version": spec.get("engine_version"),
+    }  # fmt: skip
+
+
 async def request_postgres_plan(
     db: AsyncSession, ctx: OrgContext, body: PostgresPlanIn, *, meta: RequestMeta,
     temporal: TemporalConnection,

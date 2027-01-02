@@ -90,3 +90,24 @@ async def test_environment_cannot_point_at_another_orgs_project(
             acme,
             globex_project,
         )
+
+
+async def test_every_table_with_an_org_id_has_forced_row_level_security(
+    app_conn: asyncpg.Connection, api: Api
+) -> None:
+    rows = await app_conn.fetch(
+        "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attisdropped "
+        "WHERE n.nspname = 'public' AND c.relkind = 'r'"
+    )
+    # Used before an organization context exists (docs/architecture/data-model.md): they rely
+    # on service-layer filters.
+    unscoped = {"memberships", "invitations", "api_tokens", "github_installations"}
+    missing = sorted(
+        r["relname"]
+        for r in rows
+        if r["relname"] not in unscoped and not (r["relrowsecurity"] and r["relforcerowsecurity"])
+    )
+    assert {r["relname"] for r in rows} >= {"ai_conversations", "ai_turns", "ai_proposals"}
+    assert missing == []

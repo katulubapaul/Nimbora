@@ -161,6 +161,7 @@ class Settings(BaseSettings):
     ai_openai_model: str | None = None
     ai_timeout_seconds: float = Field(default=60, ge=5, le=300)
     ai_explanations_per_hour: int = Field(default=20, ge=1, le=1000)
+    ai_assistant_turns_per_hour: int = Field(default=30, ge=1, le=1000)
     # Costs (Phase 5f): Cost Explorer reads per connection (0 turns the schedule off).
     cost_refresh_interval_hours: int = Field(default=24, ge=0, le=24 * 7)
     # Image scanning (Phase 5e). Unset path: scanning is off. The database lives in the cache.
